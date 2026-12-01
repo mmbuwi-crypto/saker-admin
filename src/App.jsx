@@ -126,6 +126,10 @@ const seqOrder       = q => ALL_SEQ_LABELS.indexOf(q);
 const ACAD_YEARS  = ["2026/2027","2027/2028","2028/2029"];
 // Back from the Notch Pay page after paying the Maintenance fee: keep the payment reference, tidy the address bar,
 // and open the Parent Portal so the parent can sign in and see the result.
+// The Maintenance Fees page is for the developer only (not the school's admin or teachers). The database enforces the same
+// rule (see maintenance_manual.sql), so hiding the page is only half of it. To change the developer, edit this list AND the SQL.
+const DEVELOPER_EMAILS = ["mbuwimeshach@gmail.com"];
+const isDeveloper = email => DEVELOPER_EMAILS.includes(String(email || "").trim().toLowerCase());
 const MF_RETURN_KEY = "sbcc_mf_ref";
 try {
   const q = new URLSearchParams(window.location.search), t = q.get("trxref");
@@ -741,8 +745,8 @@ export default function App() {
   useEffect(() => {
     if (!userRole) return;
     const selected = navItems.find(n => n.key === page);
-    if (!selected || !selected.roles.includes(userRole) || (selected.key==="fees" && !(userRole==="admin" && userProfile?.can_manage_fees===true))) setPage("dashboard");
-  }, [userRole, userProfile, page]);
+    if (!selected || !selected.roles.includes(userRole) || (selected.key==="fees" && !(userRole==="admin" && userProfile?.can_manage_fees===true)) || (selected.key==="maintenance" && !isDeveloper(session?.user?.email))) setPage("dashboard");
+  }, [userRole, userProfile, page, session]);
 
   // ── Load all data ──────────────────────────────────────────────────────────
   // Depends on WHO is signed in, not on the session object: Supabase hands out a new object every time the app comes
@@ -1292,7 +1296,7 @@ export default function App() {
 
   // Fees are limited to ONE administrator: the admin profile whose can_manage_fees flag is true (set in the database)
   const canFees = userRole==="admin" && userProfile?.can_manage_fees===true;
-  const allowedNavItems = navItems.filter(n => n.roles.includes(userRole) && (n.key!=="fees" || canFees));
+  const allowedNavItems = navItems.filter(n => n.roles.includes(userRole) && (n.key!=="fees" || canFees) && (n.key!=="maintenance" || isDeveloper(currentUser.email)));
 
   const ctx = {
     auth: { user: currentUser, role: userRole, canFees, offline: !!session?.offline },
@@ -1382,7 +1386,7 @@ export default function App() {
               <div style={{color:"rgba(255,255,255,0.5)",fontSize:10,textTransform:"capitalize"}}>{ctx.auth.role}</div>
             </div>
             <nav style={{flex:1,paddingTop:6}}>
-              {navItems.filter(n=>n.roles.includes(ctx.auth.role) && (n.key!=="fees" || ctx.auth.canFees)).map(n => (
+              {navItems.filter(n=>n.roles.includes(ctx.auth.role) && (n.key!=="fees" || ctx.auth.canFees) && (n.key!=="maintenance" || isDeveloper(ctx.auth.user.email))).map(n => (
                 <button key={n.key} onClick={()=>{setPage(n.key);setMenuOpen(false);}} style={{display:"flex",alignItems:"center",gap:11,width:"100%",padding:"12px 18px",border:"none",cursor:"pointer",background:page===n.key?"rgba(201,150,42,0.15)":"transparent",borderLeft:page===n.key?`3px solid ${C.gold}`:"3px solid transparent",color:page===n.key?C.goldLight:"rgba(255,255,255,0.7)",fontWeight:page===n.key?700:400,fontSize:14}}>
                   <span>{n.icon}</span>{n.label}
                 </button>
@@ -1427,7 +1431,7 @@ export default function App() {
           {page==="calendar"     && <CalendarPage     ctx={ctx}/>}
           {page==="subjectsetup" && <SubjectsPage     ctx={ctx}/>}
           {page==="streamsetup"  && <StreamsPage      ctx={ctx}/>}
-          {page==="maintenance"  && <MaintenancePage  ctx={ctx}/>}
+          {page==="maintenance"  && isDeveloper(currentUser.email) && <MaintenancePage  ctx={ctx}/>}
           {page==="gcepapers"    && <GcePapersPage    ctx={ctx}/>}
           {page==="profile"      && <ProfilePage      ctx={ctx}/>}
         </>}
@@ -5506,6 +5510,7 @@ function ReportsPageInner({ ctx }) {
   const [showC,   setShowC]   = useState(false);
   const [sharing, setSharing] = useState(false);
   const [batchProg, setBatchProg] = useState(null); // null | {done,total}
+  const [mfPaid, setMfPaid]     = useState(undefined); // maintenance fee: undefined = checking, null = could not check, Set = students who paid
   const [batchForm, setBatchForm] = useState("Form 1");
   const [nextTerm, setNextTerm] = useState(settings?.next_term_begins || "");
   const [savingNT, setSavingNT] = useState(false);
@@ -5544,6 +5549,21 @@ function ReportsPageInner({ ctx }) {
     })();
     return () => { alive = false; };
   }, [ctx.auth.canFees]);
+  // Maintenance-fee lock, switched on by the developer: this year's report cards of students who have not paid cannot be viewed, printed or shared.
+  // It switches on by itself at the first of: the date the developer set, or the moment 4th sequence (second term exam) marks start being entered.
+  const mfLock   = parseJSON(settings?.maintenance_lock, {}) || {};
+  const seq4Started = useMemo(() => !!mfLock.on && mfLock.auto!==false && Object.keys(marksMap||{}).some(k => k.endsWith("-SEQ 4-"+ACTIVE_YEAR) && marksMap[k]?.score!=null), [marksMap, mfLock.on, mfLock.auto]);
+  const mfActive = !!mfLock.on && ((!!mfLock.from && localToday() >= mfLock.from) || seq4Started) && sel.year===ACTIVE_YEAR;
+  useEffect(() => {
+    if (!mfActive) return;
+    let alive = true;
+    (async () => {
+      const { data, error } = await supabase.rpc("maintenance_paid_for_report_cards", { p_year:ACTIVE_YEAR });
+      if (alive) setMfPaid(error ? null : new Set(data || []));
+    })();
+    return () => { alive = false; };
+  }, [mfActive]);
+  const mfLocked = id => mfActive && (mfPaid===undefined || (mfPaid!==null && !mfPaid.has(id)));
   const rcFeesMap = ctx.auth.canFees ? feesMap : rcFees;
   const env = { students, marksMap, teachers, feesMap: rcFeesMap || {}, settings, showFees: !!(ctx.auth.canFees || rcFees) };
   const curRem = student ? remarksMap?.[`${student.id}|${sel.year}|${remTerm(sel)}`] : null;
@@ -5552,21 +5572,24 @@ function ReportsPageInner({ ctx }) {
     setConduct(c => ({ ...c, conduct: curRem?.conduct || "Very Good", classTeacherRemark: curRem?.remark || "" }));
   }, [student?.id, sel.year, sel.term, sel.mode, curRem?.conduct, curRem?.remark]);
   const modeRows = student ? computeReport(student, env, sel).modeRows : [];
+  const lockedStudent = !!student && mfLocked(student.id);
   const periodLabel = student && isF5(student.form) ? sel.f5Assess : sel.mode==="term" ? sel.term : "Annual";
   const buildPrintHTML = () => (!student || !modeRows.length) ? "" : reportCardDoc(reportCardParts(student, env, sel, conduct), "Report Card – "+student.name);
 
   // One document with every card of a class, alphabetical, one per A4 page
   async function printClass() {
     const pool = students.filter(s=>s.active && s.form===batchForm && s.reg_status==="registered");
-    const list = []; let skipped = 0;
+    if (mfActive && mfPaid===undefined) { alert("Still checking the maintenance fees. Try again in a moment."); return; }
+    const list = []; let skipped = 0, locked = 0;
     pool.forEach(s => {
+      if (mfLocked(s.id)) { locked++; return; }
       if (!computeReport(s, env, sel).modeRows.length) { skipped++; return; }
       const att = attendanceTotals(s, attendanceMap);
       const rm = remarksMap?.[`${s.id}|${sel.year}|${remTerm(sel)}`];
       list.push(reportCardParts(s, env, sel, { present:String(att.present), absent:String(att.absent), late:String(att.late), conduct:rm?.conduct||"", classTeacherRemark:rm?.remark||"", principalRemark:"" }));
     });
-    if (!list.length) { alert("No student in "+batchForm+" has marks for this period."); return; }
-    if (skipped && !window.confirm(skipped+" student(s) have no marks for this period and will be left out. Print "+list.length+" report cards?")) return;
+    if (!list.length) { alert(locked ? locked+" student(s) in "+batchForm+" are locked because the maintenance fee has not been paid." : "No student in "+batchForm+" has marks for this period."); return; }
+    if ((skipped || locked) && !window.confirm((skipped ? skipped+" student(s) have no marks for this period. " : "")+(locked ? locked+" student(s) are locked because the maintenance fee has not been paid. " : "")+"They will be left out. Print "+list.length+" report cards?")) return;
     setBatchProg({ done:0, total:list.length });
     try {
       const docs = list.map(p => reportCardDoc(p, "Report Card"));
@@ -5577,6 +5600,7 @@ function ReportsPageInner({ ctx }) {
   }
 
   async function shareWhatsApp() {
+    if (lockedStudent) return;
     const num = waNumber(student.phone);
     if (!num) { alert("This student has no valid parent phone number. Add it on the Students page first."); return; }
     setSharing(true);
@@ -5602,7 +5626,7 @@ function ReportsPageInner({ ctx }) {
   }
 
   function printReport() {
-    if (!student||!modeRows.length) return;
+    if (!student||!modeRows.length||lockedStudent) return;
     domPrint("sbc-report", buildPrintHTML(), "A4 portrait", "8mm");
   }
 
@@ -5706,15 +5730,17 @@ function ReportsPageInner({ ctx }) {
             )}
           </div>
 
-          {modeRows.length>0 && <ReportSheet html={buildPrintHTML()}/>}
+          {modeRows.length>0 && !lockedStudent && <ReportSheet html={buildPrintHTML()}/>}
 
-          {modeRows.length>0
+          {lockedStudent
+            ? <div style={{background:"#fef2f2",border:"1px solid #fca5a5",borderRadius:10,padding:"14px 16px",textAlign:"center",fontSize:13,color:C.red,fontWeight:700}}>{mfPaid===undefined ? "Checking the maintenance fee…" : "🔒 This report card is locked because the maintenance fee has not been paid. Please contact the developer to unlock it."}</div>
+            : modeRows.length>0
             ? <button onClick={printReport} style={{width:"100%",padding:"13px",background:`linear-gradient(90deg,${C.navy},${C.navyMid})`,color:C.white,border:"none",borderRadius:10,fontWeight:800,fontSize:15,cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center",gap:8}}>
                 🖨 &nbsp;Print A4 Report Card — {student.name}
               </button>
             : <div style={{background:"#fef3cd",borderRadius:10,padding:"12px 16px",textAlign:"center",fontSize:13,color:"#92400e",border:"1px solid #fde68a"}}>⚠️ No marks found for this period. Enter marks first.</div>
           }
-          {modeRows.length>0 && (
+          {modeRows.length>0 && !lockedStudent && (
             <button onClick={shareWhatsApp} disabled={sharing} style={{width:"100%",marginTop:9,padding:"12px",background:"#128C7E",color:C.white,border:"none",borderRadius:10,fontWeight:800,fontSize:14,cursor:sharing?"wait":"pointer",opacity:sharing?0.7:1}}>
               {sharing ? "Preparing PDF…" : "💬  Save PDF & open WhatsApp"}
             </button>
@@ -7520,14 +7546,21 @@ function ParentMaintenanceFee({ matricule, pin }) {
   if (st.status==="claimed") return (
     <div style={{...box,borderLeft:`4px solid ${C.gold}`}}>
       <div style={{fontWeight:800,color:C.navy,fontSize:13}}>⏳ Maintenance fee {st.year}: payment received</div>
-      <div style={{fontSize:11,color:C.gray,marginTop:2}}>The school is checking your payment. This usually takes a short while. Sign in again later to see it confirmed.</div>
+      <div style={{fontSize:11,color:C.gray,marginTop:2}}>The school is checking your payment. This usually takes a short while. Sign in again later to see it confirmed.{st.lock?.on && st.lock?.active ? " The report card is released once it is confirmed." : ""}</div>
     </div>
   );
   if (!numbers.length) return null;     // the admin has not entered the payment number yet
   const field = { ...inp, marginBottom:7 };
+  const lk = st.lock || {};
+  const dueDate = lk.from ? new Date(lk.from + "T00:00:00").toLocaleDateString("en-GB", { day:"numeric", month:"long", year:"numeric" }) : "";
+  const reminder = !lk.on ? null
+    : lk.active ? "🔒 Report cards of students who have not paid the maintenance fee are not being printed. Please pay now."
+    : dueDate ? `⚠️ Reminder: please pay the maintenance fee before ${dueDate}. After that date, report cards of students who have not paid will not be printed.`
+    : "⚠️ Reminder: please pay the maintenance fee before the 4th sequence (second term examination) marks are entered. After that, report cards of students who have not paid will not be printed.";
   return (
     <div style={{...box,borderLeft:`4px solid ${C.gold}`}}>
       <div style={{fontWeight:800,color:C.navy,fontSize:13}}>💳 Maintenance fee {st.year}</div>
+      {reminder && <div style={{background:lk.active?"#fef2f2":"#fffbeb",border:`1px solid ${lk.active?"#fca5a5":"#fde68a"}`,borderRadius:8,padding:"8px 10px",color:lk.active?C.red:"#92400e",fontSize:12,fontWeight:700,margin:"7px 0 3px"}}>{reminder}</div>}
       {st.status==="rejected" && <div style={{fontSize:11,color:C.red,margin:"4px 0"}}>Your last payment could not be confirmed{st.note?`: ${st.note}`:""}. Please check the transaction ID and try again.</div>}
       <div style={{fontSize:12,color:C.navy,margin:"6px 0 3px"}}>{Number(st.amount).toLocaleString()} FCFA per student per year.</div>
       <div style={{fontSize:11,color:C.gray,lineHeight:1.6}}>
@@ -7550,10 +7583,14 @@ function ParentMaintenanceFee({ matricule, pin }) {
 
 function MaintenancePage({ ctx }) {
   const { students, auth, settings, saveSetting } = ctx;
+  if (!isDeveloper(auth.user.email)) return null;
   const FEE = Number(settings?.maintenance_fee) > 0 ? Number(settings.maintenance_fee) : 500;
   const saved = parseJSON(settings?.maintenance_pay_info, {}) || {};
   const [pi, setPi]           = useState({ mtn:saved.mtn||"", orange:saved.orange||"", name:saved.name||"", fee:String(FEE) });
   const [savingPi, setSavingPi] = useState(false);
+  const savedLock = parseJSON(settings?.maintenance_lock, {}) || {};
+  const [lk, setLk]             = useState({ on:!!savedLock.on, from:savedLock.from||"", auto:savedLock.auto!==false });
+  const [savingLk, setSavingLk] = useState(false);
   const [year, setYear]       = useState(ACTIVE_YEAR);
   const [rows, setRows]       = useState([]);
   const [loading, setLoading] = useState(true);
@@ -7589,6 +7626,14 @@ function MaintenancePage({ ctx }) {
       alert("Saved. Parents now see these details in the Parent Portal.");
     } catch(e) { alert("Could not save: " + (e.message||e)); }
     setSavingPi(false);
+  }
+  async function saveLock() {
+    setSavingLk(true);
+    try {
+      await saveSetting("maintenance_lock", JSON.stringify({ on:lk.on, from:lk.from||"", auto:lk.auto }));
+      alert(lk.on ? "Saved. Parents now see a payment reminder. Report cards of students who have not paid will lock" + (lk.from ? " on " + lk.from : "") + (lk.auto ? (lk.from ? ", or earlier if" : " when") + " 4th sequence marks start being entered." : ".") : "Saved. Report cards are not locked and parents see no reminder.");
+    } catch(e) { alert("Could not save: " + (e.message||e)); }
+    setSavingLk(false);
   }
   async function approve(r) {
     const s = byId[r.student_id];
@@ -7634,6 +7679,19 @@ function MaintenancePage({ ctx }) {
           <Fr label="Fee per student (FCFA)"><input style={inp} type="number" value={pi.fee} onChange={e=>setPi(x=>({...x,fee:e.target.value}))}/></Fr>
         </div>
         <Btn onClick={savePayInfo} disabled={savingPi}>{savingPi ? "Saving…" : "Save payment details"}</Btn>
+      </div>
+
+      <div style={{...box,borderLeft:`4px solid ${lk.on?C.red:C.grayLight}`}}>
+        <div style={{fontWeight:800,color:C.navy,fontSize:13,marginBottom:3}}>🔒 Lock report cards</div>
+        <div style={{fontSize:11,color:C.gray,marginBottom:8}}>When on, parents see a reminder to pay. Then this year's report cards of students who have not paid cannot be viewed, printed or shared. The lock starts at the first of: the date below, or when 4th sequence (second term examination) marks start being entered. Past years are not affected.</div>
+        <label style={{display:"flex",alignItems:"center",gap:8,fontSize:13,color:C.navy,marginBottom:8,cursor:"pointer"}}>
+          <input type="checkbox" checked={lk.on} onChange={e=>setLk(x=>({...x,on:e.target.checked}))} style={{width:18,height:18}}/> Remind parents and lock unpaid report cards
+        </label>
+        <Fr label="Pay before (parents are told this date; the lock starts then)"><input style={inp} type="date" value={lk.from} onChange={e=>setLk(x=>({...x,from:e.target.value}))}/></Fr>
+        <label style={{display:"flex",alignItems:"center",gap:8,fontSize:12,color:C.navy,marginBottom:8,cursor:"pointer"}}>
+          <input type="checkbox" checked={lk.auto} onChange={e=>setLk(x=>({...x,auto:e.target.checked}))} style={{width:18,height:18}}/> Also lock as soon as 4th sequence marks are entered
+        </label>
+        <Btn onClick={saveLock} disabled={savingLk}>{savingLk ? "Saving…" : "Save lock setting"}</Btn>
       </div>
 
       {err && <div style={{background:"#fef2f2",border:"1px solid #fca5a5",borderRadius:8,padding:"8px 12px",color:C.red,fontSize:12,marginBottom:11}}>{err}</div>}
