@@ -124,6 +124,13 @@ const seqsForForm    = form => isF5(form) ? F5_ASSESSMENTS : SEQ_LABELS;
 const ALL_SEQ_LABELS = [...SEQ_LABELS, ...F5_ASSESSMENTS];
 const seqOrder       = q => ALL_SEQ_LABELS.indexOf(q);
 const ACAD_YEARS  = ["2026/2027","2027/2028","2028/2029"];
+// Back from the Notch Pay page after paying the Maintenance fee: keep the payment reference, tidy the address bar,
+// and open the Parent Portal so the parent can sign in and see the result.
+const MF_RETURN_KEY = "sbcc_mf_ref";
+try {
+  const q = new URLSearchParams(window.location.search), t = q.get("trxref");
+  if (t && t.startsWith("MF-")) { sessionStorage.setItem(MF_RETURN_KEY, t); window.history.replaceState({}, "", window.location.pathname); }
+} catch {}
 // The year the school is working in. Set from app_settings.current_year after load; changed by the New Academic Year tool.
 let ACTIVE_YEAR = ACAD_YEARS[0];
 const TOTAL_FEE   = 35000;
@@ -555,6 +562,7 @@ const navItems = [
   { key:"calendar",     label:"Calendar",     icon:"📅", roles:["admin","teacher"] },
   { key:"subjectsetup", label:"Subjects",     icon:"🧮", roles:["admin"] },
   { key:"streamsetup",  label:"Arts / Science", icon:"🧪", roles:["admin"] },
+  { key:"maintenance",  label:"Maintenance Fees", icon:"💳", roles:["admin"] },
   { key:"gcepapers",    label:"GCE Papers",   icon:"📚", roles:["admin","teacher"] },
   { key:"profile",      label:"My Profile",   icon:"👤", roles:["admin","teacher"] },
 ];
@@ -611,7 +619,7 @@ const PhotoBox = ({ photo, size=[64,78] }) => photo
 //  MAIN APP
 // ══════════════════════════════════════════════════════════════════════════════
 export default function App() {
-  const [portalMode, setPortalMode] = useState(false); // true = showing the public Parent Portal instead of staff login
+  const [portalMode, setPortalMode] = useState(() => { try { return !!sessionStorage.getItem(MF_RETURN_KEY); } catch { return false; } }); // true = showing the public Parent Portal instead of staff login
   const [session,    setSession]    = useState(undefined); // undefined=loading
   const [userRole,   setUserRole]   = useState(null);
   const [userProfile,setUserProfile]= useState(null);
@@ -1419,6 +1427,7 @@ export default function App() {
           {page==="calendar"     && <CalendarPage     ctx={ctx}/>}
           {page==="subjectsetup" && <SubjectsPage     ctx={ctx}/>}
           {page==="streamsetup"  && <StreamsPage      ctx={ctx}/>}
+          {page==="maintenance"  && <MaintenancePage  ctx={ctx}/>}
           {page==="gcepapers"    && <GcePapersPage    ctx={ctx}/>}
           {page==="profile"      && <ProfilePage      ctx={ctx}/>}
         </>}
@@ -1676,6 +1685,7 @@ function ParentPortal({ onBack }) {
           <Fr label="4-Digit PIN">
             <input style={{...inp,letterSpacing:4,fontWeight:700,textAlign:"center"}} type="tel" maxLength={4} placeholder="••••" value={pin} onChange={e=>setPin(e.target.value.replace(/\D/g,"").slice(0,4))} disabled={isLocked} onKeyDown={e=>e.key==="Enter"&&lookup()}/>
           </Fr>
+          {(() => { try { return !!sessionStorage.getItem(MF_RETURN_KEY); } catch { return false; } })() && <div style={{background:"#ecfdf5",border:"1px solid #6ee7b7",borderRadius:8,padding:"8px 12px",color:"#065f46",fontSize:12,marginBottom:12}}>Thank you. Sign in with the Matricule and PIN to see your payment receipt.</div>}
           {err && <div style={{background:"#fef2f2",border:"1px solid #fca5a5",borderRadius:8,padding:"8px 12px",color:C.red,fontSize:12,marginBottom:12}}>{err}</div>}
           {isLocked
             ? <div style={{width:"100%",padding:"10px",background:C.grayBg,color:C.gray,borderRadius:8,fontWeight:700,fontSize:13,textAlign:"center"}}>🔒 Locked — try again in {secondsLeft}s</div>
@@ -1839,6 +1849,7 @@ function ParentPortalResults({ data, matricule, pin, onBack, onExit }) {
       </div>
 
       <div style={{padding:"14px 12px",maxWidth:600,margin:"0 auto"}}>
+        <ParentMaintenanceFee matricule={matricule} pin={pin}/>
         <div style={{display:"flex",background:C.white,borderRadius:10,padding:3,marginBottom:13,boxShadow:"0 1px 3px rgba(0,0,0,0.06)"}}>
           {[["marks","📝 Marks"],["attendance","🗓️ Attendance"],["fees","💰 Fees"], ["papers","📚 Papers"], ...(f5Student ? [["subjects","📚 Subjects"]] : [])].map(([k,l]) => (
             <button key={k} onClick={()=>setTab(k)} style={{flex:1,padding:"9px 4px",borderRadius:7,border:"none",cursor:"pointer",fontWeight:700,fontSize:12,background:tab===k?C.navy:"transparent",color:tab===k?C.white:C.gray}}>{l}</button>
@@ -7465,6 +7476,200 @@ function StreamsPage({ ctx }) {
       <div style={{position:"sticky",bottom:8}}>
         <Btn onClick={save} disabled={busy||!changed.length}>{busy ? "Saving…" : changed.length ? `Save ${changed.length} change${changed.length!==1?"s":""}` : "No changes to save"}</Btn>
       </div>
+    </div>
+  );
+}
+
+// ─── Maintenance fee: yearly fee per student, paid by mobile money to the school's number and confirmed by the admin ───
+// The Parent Portal card shows where to send the money and lets the parent enter the transaction ID (database functions
+// check Matricule + PIN); the admin page confirms each payment against the school's own mobile money SMS. See maintenance_manual.sql.
+function ParentMaintenanceFee({ matricule, pin }) {
+  const [st, setSt]     = useState(null);   // null = loading, {error:true} = not set up, else what the database returned
+  const [open, setOpen] = useState(false);
+  const [f, setF]       = useState({ network:"MTN", phone:"", txn:"" });
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg]   = useState("");
+  async function load() {
+    try {
+      const { data, error } = await supabase.rpc("portal_maintenance", { p_matricule:matricule, p_pin:pin });
+      if (error || !data?.ok) throw new Error("x");
+      setSt(data);
+    } catch { setSt({ error:true }); }
+  }
+  useEffect(() => { load(); }, []);
+  async function claim() {
+    setBusy(true); setMsg("");
+    try {
+      const { data, error } = await supabase.rpc("portal_maintenance_claim", { p_matricule:matricule, p_pin:pin, p_txn:f.txn, p_phone:f.phone, p_network:f.network });
+      if (error) throw error;
+      if (!data?.ok) setMsg(data?.error || "Could not send. Try again.");
+      else { setOpen(false); await load(); }
+    } catch { setMsg("Could not reach the school. Check your internet and try again."); }
+    setBusy(false);
+  }
+  if (!st || st.error) return null;     // not set up yet: the portal looks exactly as before
+  const info = st.info || {};
+  const numbers = [["MTN MoMo", info.mtn], ["Orange Money", info.orange]].filter(x => x[1]);
+  const box = { background:C.white, borderRadius:10, padding:12, marginBottom:13, boxShadow:"0 1px 3px rgba(0,0,0,0.06)" };
+  if (st.status==="paid") return (
+    <div style={{...box,borderLeft:`4px solid ${C.green}`}}>
+      <div style={{fontWeight:800,color:C.green,fontSize:13}}>✅ Maintenance fee {st.year}: paid</div>
+      {st.paid_at && <div style={{fontSize:11,color:C.gray,marginTop:2}}>Confirmed on {new Date(st.paid_at).toLocaleDateString()}. Thank you.</div>}
+    </div>
+  );
+  if (st.status==="claimed") return (
+    <div style={{...box,borderLeft:`4px solid ${C.gold}`}}>
+      <div style={{fontWeight:800,color:C.navy,fontSize:13}}>⏳ Maintenance fee {st.year}: payment received</div>
+      <div style={{fontSize:11,color:C.gray,marginTop:2}}>The school is checking your payment. This usually takes a short while. Sign in again later to see it confirmed.</div>
+    </div>
+  );
+  if (!numbers.length) return null;     // the admin has not entered the payment number yet
+  const field = { ...inp, marginBottom:7 };
+  return (
+    <div style={{...box,borderLeft:`4px solid ${C.gold}`}}>
+      <div style={{fontWeight:800,color:C.navy,fontSize:13}}>💳 Maintenance fee {st.year}</div>
+      {st.status==="rejected" && <div style={{fontSize:11,color:C.red,margin:"4px 0"}}>Your last payment could not be confirmed{st.note?`: ${st.note}`:""}. Please check the transaction ID and try again.</div>}
+      <div style={{fontSize:12,color:C.navy,margin:"6px 0 3px"}}>{Number(st.amount).toLocaleString()} FCFA per student per year.</div>
+      <div style={{fontSize:11,color:C.gray,lineHeight:1.6}}>
+        1. Send <b>{Number(st.amount).toLocaleString()} FCFA</b> to {numbers.map(([n, v], i) => <span key={n}>{i>0 ? " or " : ""}{n}: <b style={{color:C.navy}}>{v}</b></span>)}{info.name ? <> (name: <b>{info.name}</b>)</> : null}.<br/>
+        2. In the message or reason, write the Matricule <b style={{fontFamily:"monospace"}}>{matricule}</b>.<br/>
+        3. Then tap the button below and enter the transaction ID from your payment SMS.
+      </div>
+      {!open
+        ? <div style={{marginTop:9}}><Btn onClick={()=>setOpen(true)}>I have paid</Btn></div>
+        : <div style={{marginTop:9}}>
+            <select style={field} value={f.network} onChange={e=>setF(x=>({...x,network:e.target.value}))}><option>MTN</option><option>Orange</option></select>
+            <input style={field} type="tel" placeholder="Phone number you paid from" value={f.phone} onChange={e=>setF(x=>({...x,phone:e.target.value}))}/>
+            <input style={field} placeholder="Transaction ID from the SMS" value={f.txn} onChange={e=>setF(x=>({...x,txn:e.target.value}))}/>
+            {msg && <div style={{fontSize:11,color:C.red,marginBottom:7}}>{msg}</div>}
+            <div style={{display:"flex",gap:8}}><Btn onClick={claim} disabled={busy}>{busy?"Sending…":"Send"}</Btn><Btn outline onClick={()=>{ setOpen(false); setMsg(""); }}>Cancel</Btn></div>
+          </div>}
+    </div>
+  );
+}
+
+function MaintenancePage({ ctx }) {
+  const { students, auth, settings, saveSetting } = ctx;
+  const FEE = Number(settings?.maintenance_fee) > 0 ? Number(settings.maintenance_fee) : 500;
+  const saved = parseJSON(settings?.maintenance_pay_info, {}) || {};
+  const [pi, setPi]           = useState({ mtn:saved.mtn||"", orange:saved.orange||"", name:saved.name||"", fee:String(FEE) });
+  const [savingPi, setSavingPi] = useState(false);
+  const [year, setYear]       = useState(ACTIVE_YEAR);
+  const [rows, setRows]       = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [err, setErr]         = useState("");
+  const [filter, setFilter]   = useState({ form:"", status:"", search:"" });
+  async function load() {
+    setLoading(true);
+    const { data, error } = await supabase.from("maintenance_payments").select("*").eq("academic_year", year);
+    if (error) setErr(/relation|does not exist/i.test(error.message) ? "Not set up yet. Run maintenance_manual.sql in the Supabase SQL editor." : error.message);
+    else { setErr(""); setRows(data||[]); }
+    setLoading(false);
+  }
+  useEffect(() => { load(); }, [year]);
+  const byId   = Object.fromEntries(students.map(s => [s.id, s]));
+  const paidBy = Object.fromEntries(rows.filter(r => r.status==="paid").map(r => [r.student_id, r]));
+  const claims = rows.filter(r => r.status==="claimed").sort((a,b) => new Date(a.created_at) - new Date(b.created_at));
+  const claimedIds = new Set(claims.map(r => r.student_id));
+  const pool   = students.filter(s => s.active && s.reg_status==="registered");
+  const shown  = pool.filter(s => (!filter.form || s.form===filter.form)
+    && (!filter.status || (filter.status==="paid" ? !!paidBy[s.id] : !paidBy[s.id]))
+    && (!filter.search || s.name?.toLowerCase().includes(filter.search.toLowerCase()) || s.id?.includes(filter.search.toUpperCase()))
+  ).sort((a,b) => a.name.localeCompare(b.name));
+  const paidCount = pool.filter(s => paidBy[s.id]).length;
+
+  async function savePayInfo() {
+    const fee = parseInt(pi.fee, 10);
+    if (!(fee > 0)) { alert("Enter the fee amount in FCFA, for example 500."); return; }
+    if (!pi.mtn.trim() && !pi.orange.trim()) { alert("Enter at least one number where parents send the money."); return; }
+    setSavingPi(true);
+    try {
+      await saveSetting("maintenance_pay_info", JSON.stringify({ mtn:pi.mtn.trim(), orange:pi.orange.trim(), name:pi.name.trim() }));
+      await saveSetting("maintenance_fee", String(fee));
+      alert("Saved. Parents now see these details in the Parent Portal.");
+    } catch(e) { alert("Could not save: " + (e.message||e)); }
+    setSavingPi(false);
+  }
+  async function approve(r) {
+    const s = byId[r.student_id];
+    if (!window.confirm(`Approve ${s?.name || r.student_id}?\n\nOnly approve if your ${r.network||"mobile money"} SMS shows ${FEE.toLocaleString()} FCFA received with transaction ID ${r.txn_id}.`)) return;
+    const { error } = await supabase.from("maintenance_payments").update({ status:"paid", paid_at:new Date().toISOString(), note:`Confirmed by ${auth.user.name}` }).eq("id", r.id).eq("status", "claimed");
+    if (error) alert("Could not approve: " + (/duplicate|unique/i.test(error.message) ? "this student is already marked paid." : error.message)); else load();
+  }
+  async function reject(r) {
+    const reason = window.prompt("Why? The parent will see this (for example: payment not found).", "Payment not found");
+    if (reason===null) return;
+    const { error } = await supabase.from("maintenance_payments").update({ status:"rejected", note:reason.trim()||"Payment not found" }).eq("id", r.id).eq("status", "claimed");
+    if (error) alert("Could not reject: " + error.message); else load();
+  }
+  async function markCash(s) {
+    if (!window.confirm(`Record ${FEE.toLocaleString()} FCFA cash for ${s.name}? Only do this when you have really received the money.`)) return;
+    const { error } = await supabase.from("maintenance_payments").insert({ student_id:s.id, academic_year:year, amount:FEE, status:"paid", method:"manual", reference:`MANUAL-${s.id}-${Date.now().toString(36)}`, paid_at:new Date().toISOString(), note:`Cash, recorded by ${auth.user.name}` });
+    if (error) alert("Could not save: " + error.message); else load();
+  }
+  async function undoPaid(r) {
+    if (r.method!=="manual") return;
+    if (!window.confirm("Remove this cash record?")) return;
+    const { error } = await supabase.from("maintenance_payments").delete().eq("id", r.id);
+    if (error) alert("Could not remove: " + error.message); else load();
+  }
+  const box = { background:C.white, borderRadius:10, padding:12, marginBottom:11, boxShadow:"0 1px 3px rgba(0,0,0,0.06)" };
+  return (
+    <div>
+      <div style={box}>
+        <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8}}>
+          <div style={{fontWeight:800,color:C.navy,fontSize:14}}>💳 Maintenance fees</div>
+          <select style={{...inp,width:112}} value={year} onChange={e=>setYear(e.target.value)}>{ACAD_YEARS.map(y=><option key={y}>{y}</option>)}</select>
+        </div>
+        <div style={{fontSize:12,color:C.gray}}><b style={{color:C.green}}>{paidCount} paid</b> · <b style={{color:C.red}}>{pool.length-paidCount} not paid</b> · collected <b style={{color:C.navy}}>{(paidCount*FEE).toLocaleString()} FCFA</b> of {(pool.length*FEE).toLocaleString()} FCFA</div>
+      </div>
+
+      <div style={box}>
+        <div style={{fontWeight:800,color:C.navy,fontSize:13,marginBottom:3}}>Where parents send the money</div>
+        <div style={{fontSize:11,color:C.gray,marginBottom:8}}>Parents see this in the Parent Portal. Enter at least one number.</div>
+        <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8}}>
+          <Fr label="MTN MoMo number"><input style={inp} type="tel" value={pi.mtn} onChange={e=>setPi(x=>({...x,mtn:e.target.value}))}/></Fr>
+          <Fr label="Orange Money number"><input style={inp} type="tel" value={pi.orange} onChange={e=>setPi(x=>({...x,orange:e.target.value}))}/></Fr>
+          <Fr label="Name on the account"><input style={inp} value={pi.name} onChange={e=>setPi(x=>({...x,name:e.target.value}))}/></Fr>
+          <Fr label="Fee per student (FCFA)"><input style={inp} type="number" value={pi.fee} onChange={e=>setPi(x=>({...x,fee:e.target.value}))}/></Fr>
+        </div>
+        <Btn onClick={savePayInfo} disabled={savingPi}>{savingPi ? "Saving…" : "Save payment details"}</Btn>
+      </div>
+
+      {err && <div style={{background:"#fef2f2",border:"1px solid #fca5a5",borderRadius:8,padding:"8px 12px",color:C.red,fontSize:12,marginBottom:11}}>{err}</div>}
+
+      {claims.length>0 && (
+        <div style={{...box,borderLeft:`4px solid ${C.gold}`}}>
+          <div style={{fontWeight:800,color:C.navy,fontSize:13,marginBottom:6}}>⏳ Waiting for your confirmation ({claims.length})</div>
+          {claims.map(r => { const s = byId[r.student_id]; return (
+            <div key={r.id} style={{padding:"8px 0",borderTop:`1px solid ${C.grayBg}`}}>
+              <div style={{fontWeight:700,color:C.navy,fontSize:13}}>{s?.name || r.student_id}</div>
+              <div style={{fontSize:11,color:C.gray,margin:"2px 0 6px"}}>{r.student_id} · {r.network||"?"} · from {r.payer_phone} · ID <b style={{fontFamily:"monospace",color:C.navy}}>{r.txn_id}</b> · {new Date(r.created_at).toLocaleString()}</div>
+              <div style={{display:"flex",gap:7}}><SmBtn onClick={()=>approve(r)} color={C.green}>Approve</SmBtn><SmBtn onClick={()=>reject(r)} color={C.red}>Reject</SmBtn></div>
+            </div>
+          ); })}
+        </div>
+      )}
+
+      <div style={{display:"flex",gap:7,marginBottom:11}}>
+        <input style={{...inp,flex:1}} placeholder="Search name or Matricule" value={filter.search} onChange={e=>setFilter(f=>({...f,search:e.target.value}))}/>
+        <select style={{...inp,width:92}} value={filter.form} onChange={e=>setFilter(f=>({...f,form:e.target.value}))}><option value="">All</option>{FORMS.map(f=><option key={f}>{f}</option>)}</select>
+        <select style={{...inp,width:96}} value={filter.status} onChange={e=>setFilter(f=>({...f,status:e.target.value}))}><option value="">Any</option><option value="paid">Paid</option><option value="unpaid">Not paid</option></select>
+      </div>
+      {loading ? <div style={{fontSize:12,color:C.gray}}>Loading…</div> : shown.map(s => {
+        const r = paidBy[s.id];
+        return (
+          <div key={s.id} style={{...box,display:"flex",alignItems:"center",justifyContent:"space-between",gap:8,padding:"9px 12px",marginBottom:6}}>
+            <div style={{minWidth:0}}>
+              <div style={{fontWeight:700,color:C.navy,fontSize:13}}>{s.name}</div>
+              <div style={{fontSize:10,color:C.gray}}><span style={{fontFamily:"monospace",color:C.gold}}>{s.id}</span> · {classLabel(s)}{r ? ` · ${r.method==="manual"?"cash":r.method==="momo"?(r.network||"Mobile money"):"Notch Pay"} · ${new Date(r.paid_at).toLocaleDateString()}` : ""}</div>
+            </div>
+            {r ? <div style={{display:"flex",alignItems:"center",gap:6}}><Pill color={C.green}>Paid</Pill>{r.method==="manual" && <SmBtn onClick={()=>undoPaid(r)} color={C.red}>Undo</SmBtn>}</div>
+               : claimedIds.has(s.id) ? <Pill color={C.gold}>Checking</Pill>
+               : <div style={{display:"flex",alignItems:"center",gap:6}}><Pill color={C.red}>Not paid</Pill><SmBtn onClick={()=>markCash(s)} color={C.navy}>Cash</SmBtn></div>}
+          </div>
+        );
+      })}
     </div>
   );
 }
