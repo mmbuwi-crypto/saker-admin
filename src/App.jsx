@@ -7553,10 +7553,12 @@ function ParentMaintenanceFee({ matricule, pin }) {
   const field = { ...inp, marginBottom:7 };
   const lk = st.lock || {};
   const dueDate = lk.from ? new Date(lk.from + "T00:00:00").toLocaleDateString("en-GB", { day:"numeric", month:"long", year:"numeric" }) : "";
-  const reminder = !lk.on ? null
-    : lk.active ? "🔒 Report cards of students who have not paid the maintenance fee are not being printed. Please pay now."
-    : dueDate ? `⚠️ Reminder: please pay the maintenance fee before ${dueDate}. After that date, report cards of students who have not paid will not be printed.`
-    : "⚠️ Reminder: please pay the maintenance fee before the 4th sequence (second term examination) marks are entered. After that, report cards of students who have not paid will not be printed.";
+  const amt = Number(st.amount).toLocaleString();
+  // Shown to every parent whose child has not paid yet, whether or not the lock has started; it disappears once the payment is confirmed.
+  const reminder = lk.on && lk.active ? "🔒 Report cards of students who have not paid the maintenance fee are not being printed. Please pay now."
+    : lk.on && dueDate ? `⚠️ Reminder: please pay the maintenance fee (${amt} FCFA) before ${dueDate}. After that date, report cards of students who have not paid will not be printed.`
+    : lk.on ? `⚠️ Reminder: please pay the maintenance fee (${amt} FCFA) before the 4th sequence (second term examination) marks are entered. After that, report cards of students who have not paid will not be printed.`
+    : `⚠️ Reminder: the maintenance fee (${amt} FCFA) has not been paid yet. Please pay it. Report cards of students who have not paid will not be printed.`;
   return (
     <div style={{...box,borderLeft:`4px solid ${C.gold}`}}>
       <div style={{fontWeight:800,color:C.navy,fontSize:13}}>💳 Maintenance fee {st.year}</div>
