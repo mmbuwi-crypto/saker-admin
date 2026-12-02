@@ -5,6 +5,7 @@ import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { supabase, SUPABASE_URL } from "./supabase.js";
 import * as XLSX from "xlsx";
 import { SCHOOL_LOGO } from "./schoolLogo.js";
+import { SCHOOL } from "./schoolConfig.js";
 
 // ─── Palette ──────────────────────────────────────────────────────────────────
 const C = {
@@ -177,7 +178,7 @@ const isLate   = d => d && d > LATE_CUTOFF;
 // Next free matricule for a form = highest number already used with that form's prefix + 1.
 // (Counting the students currently in the form re-used IDs once students were promoted out of it.)
 function nextMatricule(form, ids, taken=0) {
-  const prefix = `SBCC0${form.replace("Form ","").padStart(2,"0")}`;
+  const prefix = `${SCHOOL.code}0${form.replace("Form ","").padStart(2,"0")}`;
   let max = 0;
   (ids||[]).forEach(id => { if (typeof id==="string" && id.startsWith(prefix)) { const n = parseInt(id.slice(prefix.length),10); if (Number.isFinite(n) && n>max) max = n; } });
   return `${prefix}${String(max+1+taken).padStart(3,"0")}`;
@@ -517,9 +518,9 @@ function printPaymentSlip(sub, student) {
   const html = `<div style="font-family:Segoe UI,sans-serif;padding:14px;color:#0D2340">
     <div style="max-width:360px;margin:0 auto;border:2px solid #0D2340;border-radius:10px;overflow:hidden">
       <div style="background:#0D2340;color:#fff;padding:14px;text-align:center">
-        <img src="${SCHOOL_LOGO}" alt="SBCC" style="width:54px;height:54px;object-fit:contain">
-        <h2 style="font-size:14px;font-weight:900;margin:4px 0">SAKER BAPTIST COMPREHENSIVE COLLEGE BAWE</h2>
-        <p style="font-size:9px;opacity:.65;margin:0">NGEPTANG · NONI · NW REGION</p>
+        <img src="${SCHOOL_LOGO}" alt="${SCHOOL.code}" style="width:54px;height:54px;object-fit:contain">
+        <h2 style="font-size:14px;font-weight:900;margin:4px 0">${SCHOOL.nameUpper}</h2>
+        <p style="font-size:9px;opacity:.65;margin:0">${SCHOOL.placeRegion}</p>
         <div style="background:#15803D;display:inline-block;padding:2px 12px;border-radius:10px;font-size:10px;font-weight:800;margin-top:7px">FEE PAYMENT SLIP</div>
       </div>
       <div style="padding:14px">
@@ -567,6 +568,8 @@ const navItems = [
   { key:"subjectsetup", label:"Subjects",     icon:"🧮", roles:["admin"] },
   { key:"streamsetup",  label:"Arts / Science", icon:"🧪", roles:["admin"] },
   { key:"maintenance",  label:"Maintenance Fees", icon:"💳", roles:["admin"] },
+  { key:"timetable",    label:"Timetable",    icon:"🕒", roles:["admin","teacher"] },
+  { key:"idcards",      label:"ID Cards",     icon:"🪪", roles:["admin"] },
   { key:"gcepapers",    label:"GCE Papers",   icon:"📚", roles:["admin","teacher"] },
   { key:"profile",      label:"My Profile",   icon:"👤", roles:["admin","teacher"] },
 ];
@@ -714,7 +717,7 @@ function ChristmasCheer() {
         {Array.from({ length:16 }, (_, i) => <span key={i} style={{ background:colors[i%4], boxShadow:`0 0 8px 2px ${colors[i%4]}88`, animationDelay:`${(i*0.23)%1.4}s` }}/>)}
       </div>
       {snow && <canvas ref={canvasRef} data-xmas="1" aria-hidden="true" style={{ position:"fixed", inset:0, zIndex:9998, pointerEvents:"none" }}/>}
-      {greet && <div className="xmas-greet" role="status">🎄 Merry Christmas and a Happy New Year from SBCC Bawe! 🎅<button type="button" aria-label="Close" onClick={()=>setGreet(false)}>✕</button></div>}
+      {greet && <div className="xmas-greet" role="status">🎄 Merry Christmas and a Happy New Year from {SCHOOL.short}! 🎅<button type="button" aria-label="Close" onClick={()=>setGreet(false)}>✕</button></div>}
       {santa && (
         <div className="xmas-santa" aria-hidden="true">
           <div className="sd-bubble">Ho ho ho! 🎶</div>
@@ -1235,7 +1238,7 @@ function AppMain() {
         if (item.type === "register") {
           const fNum = item.data.form.replace("Form ","");
           const { data: usedIds } = await supabase
-            .from("students").select("id").like("id", `SBCC0${fNum.padStart(2,"0")}%`);
+            .from("students").select("id").like("id", `${SCHOOL.code}0${fNum.padStart(2,"0")}%`);
           const realId = nextMatricule(item.data.form, [...(usedIds||[]).map(r=>r.id), ...Object.values(tempIdMap)]);
           tempIdMap[item.tempId] = realId;
 
@@ -1407,8 +1410,8 @@ function AppMain() {
 
   if (session === undefined) return (
     <div style={{minHeight:"100vh",background:C.navy,display:"flex",alignItems:"center",justifyContent:"center",flexDirection:"column",gap:14}}>
-      <img src={SCHOOL_LOGO} alt="SBCC Bawe" style={{width:96,height:96,objectFit:"contain"}}/>
-      <div style={{color:C.white,fontWeight:800,fontSize:18}}>Saker Baptist Comprehensive College Bawe</div>
+      <img src={SCHOOL_LOGO} alt={`${SCHOOL.short}`} style={{width:96,height:96,objectFit:"contain"}}/>
+      <div style={{color:C.white,fontWeight:800,fontSize:18}}>{SCHOOL.name}</div>
       <div style={{color:C.goldLight,fontSize:13}}>Starting up…</div>
     </div>
   );
@@ -1418,7 +1421,7 @@ function AppMain() {
 
   if (roleLoading) return (
     <div style={{minHeight:"100vh",background:C.navy,display:"flex",alignItems:"center",justifyContent:"center",flexDirection:"column",gap:12,color:C.white}}>
-      <img src={SCHOOL_LOGO} alt="SBCC Bawe" style={{width:80,height:80,objectFit:"contain"}}/><strong>Verifying account permissions…</strong>
+      <img src={SCHOOL_LOGO} alt={`${SCHOOL.short}`} style={{width:80,height:80,objectFit:"contain"}}/><strong>Verifying account permissions…</strong>
     </div>
   );
   if (roleError || !userRole) return (
@@ -1455,10 +1458,10 @@ function AppMain() {
       {/* ── Top bar ─────────────────────────────────────────────────────────── */}
       <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",background:C.navy,padding:"11px 14px",position:"sticky",top:0,zIndex:200}}>
         <div style={{display:"flex",alignItems:"center",gap:9}}>
-          <img src={SCHOOL_LOGO} alt="SBCC Bawe" style={{width:34,height:34,objectFit:"contain",flexShrink:0}}/>
+          <img src={SCHOOL_LOGO} alt={`${SCHOOL.short}`} style={{width:34,height:34,objectFit:"contain",flexShrink:0}}/>
           <div>
-            <div style={{color:C.white,fontWeight:800,fontSize:13,lineHeight:1.2}}>Saker Baptist Comprehensive College Bawe</div>
-            <div style={{color:C.goldLight,fontSize:9,letterSpacing:1}}>NGEPTANG · NONI</div>
+            <div style={{color:C.white,fontWeight:800,fontSize:13,lineHeight:1.2}}>{SCHOOL.name}</div>
+            <div style={{color:C.goldLight,fontSize:9,letterSpacing:1}}>{SCHOOL.place}</div>
           </div>
         </div>
         <div style={{display:"flex",alignItems:"center",gap:8}}>
@@ -1570,6 +1573,8 @@ function AppMain() {
           {page==="subjectsetup" && <SubjectsPage     ctx={ctx}/>}
           {page==="streamsetup"  && <StreamsPage      ctx={ctx}/>}
           {page==="maintenance"  && isDeveloper(currentUser.email) && <MaintenancePage  ctx={ctx}/>}
+          {page==="timetable"    && <TimetablePage    ctx={ctx}/>}
+          {page==="idcards"      && <IdCardsPage      ctx={ctx}/>}
           {page==="gcepapers"    && <GcePapersPage    ctx={ctx}/>}
           {page==="profile"      && <ProfilePage      ctx={ctx}/>}
         </>}
@@ -1642,7 +1647,7 @@ function LoginScreen({ onLogin, onRequestReset, onOpenPortal }) {
           <div style={{textAlign:"center",marginBottom:24}}>
             <div style={{width:70,height:70,borderRadius:"50%",background:C.gold,margin:"0 auto 12px",display:"flex",alignItems:"center",justifyContent:"center",fontSize:32,boxShadow:"0 0 0 5px rgba(201,150,42,0.25)"}}>🔑</div>
             <h1 style={{color:C.white,fontSize:20,fontWeight:900,margin:0}}>Reset Password</h1>
-            <p style={{color:C.goldLight,fontSize:11,margin:"4px 0 0",letterSpacing:1.5}}>SAKER BAPTIST COMPREHENSIVE COLLEGE BAWE</p>
+            <p style={{color:C.goldLight,fontSize:11,margin:"4px 0 0",letterSpacing:1.5}}>{SCHOOL.nameUpper}</p>
           </div>
           <div style={{background:C.white,borderRadius:14,padding:22,boxShadow:"0 20px 60px rgba(0,0,0,0.35)"}}>
             <h2 style={{margin:"0 0 10px",fontSize:16,fontWeight:800,color:C.navy}}>Forgot your password?</h2>
@@ -1664,9 +1669,9 @@ function LoginScreen({ onLogin, onRequestReset, onOpenPortal }) {
     <div style={{minHeight:"100vh",background:`linear-gradient(160deg,${C.navy},${C.navyMid} 55%,#1a4a6e)`,display:"flex",alignItems:"center",justifyContent:"center",padding:16}}>
       <div style={{width:"100%",maxWidth:380}}>
         <div style={{textAlign:"center",marginBottom:24}}>
-          <img src={SCHOOL_LOGO} alt="SBCC Bawe crest" style={{width:110,height:110,objectFit:"contain",display:"block",margin:"0 auto 10px",filter:"drop-shadow(0 3px 10px rgba(0,0,0,0.4))"}}/>
-          <h1 style={{color:C.white,fontSize:20,fontWeight:900,margin:0}}>Saker Baptist Comprehensive College Bawe</h1>
-          <p style={{color:C.goldLight,fontSize:11,margin:"4px 0 0",letterSpacing:1.5}}>NGEPTANG · NONI</p>
+          <img src={SCHOOL_LOGO} alt={`${SCHOOL.short} crest`} style={{width:110,height:110,objectFit:"contain",display:"block",margin:"0 auto 10px",filter:"drop-shadow(0 3px 10px rgba(0,0,0,0.4))"}}/>
+          <h1 style={{color:C.white,fontSize:20,fontWeight:900,margin:0}}>{SCHOOL.name}</h1>
+          <p style={{color:C.goldLight,fontSize:11,margin:"4px 0 0",letterSpacing:1.5}}>{SCHOOL.place}</p>
           <p style={{color:"rgba(255,255,255,0.45)",fontSize:10,margin:"5px 0 0"}}>School Administrative Portal · {ACTIVE_YEAR}</p>
         </div>
         <div style={{background:C.white,borderRadius:14,padding:22,boxShadow:"0 20px 60px rgba(0,0,0,0.35)"}}>
@@ -1738,7 +1743,7 @@ function SetNewPasswordScreen({ onSetPassword, onCancel }) {
         <div style={{textAlign:"center",marginBottom:24}}>
           <div style={{width:70,height:70,borderRadius:"50%",background:C.gold,margin:"0 auto 12px",display:"flex",alignItems:"center",justifyContent:"center",fontSize:32,boxShadow:"0 0 0 5px rgba(201,150,42,0.25)"}}>🔑</div>
           <h1 style={{color:C.white,fontSize:20,fontWeight:900,margin:0}}>Set New Password</h1>
-          <p style={{color:C.goldLight,fontSize:11,margin:"4px 0 0",letterSpacing:1.5}}>SAKER BAPTIST COMPREHENSIVE COLLEGE BAWE</p>
+          <p style={{color:C.goldLight,fontSize:11,margin:"4px 0 0",letterSpacing:1.5}}>{SCHOOL.nameUpper}</p>
         </div>
         <div style={{background:C.white,borderRadius:14,padding:22,boxShadow:"0 20px 60px rgba(0,0,0,0.35)"}}>
           <Fr label="New Password">
@@ -1817,12 +1822,12 @@ function ParentPortal({ onBack }) {
         <div style={{textAlign:"center",marginBottom:24}}>
           <div style={{width:70,height:70,borderRadius:"50%",background:C.gold,margin:"0 auto 12px",display:"flex",alignItems:"center",justifyContent:"center",fontSize:32,boxShadow:"0 0 0 5px rgba(201,150,42,0.25)"}}>👨‍👩‍👧</div>
           <h1 style={{color:C.white,fontSize:20,fontWeight:900,margin:0}}>Parent Portal</h1>
-          <p style={{color:C.goldLight,fontSize:11,margin:"4px 0 0",letterSpacing:1.5}}>SAKER BAPTIST COMPREHENSIVE COLLEGE BAWE</p>
+          <p style={{color:C.goldLight,fontSize:11,margin:"4px 0 0",letterSpacing:1.5}}>{SCHOOL.nameUpper}</p>
           <p style={{color:"rgba(255,255,255,0.45)",fontSize:10,margin:"5px 0 0"}}>View your child's marks, attendance & fees</p>
         </div>
         <div style={{background:C.white,borderRadius:14,padding:22,boxShadow:"0 20px 60px rgba(0,0,0,0.35)"}}>
           <Fr label="Student Matricule">
-            <input style={inp} placeholder="e.g. SBCC01001" value={matricule} onChange={e=>setMatricule(e.target.value)} disabled={isLocked} onKeyDown={e=>e.key==="Enter"&&lookup()}/>
+            <input style={inp} placeholder={`e.g. ${SCHOOL.code}01001`} value={matricule} onChange={e=>setMatricule(e.target.value)} disabled={isLocked} onKeyDown={e=>e.key==="Enter"&&lookup()}/>
           </Fr>
           <Fr label="4-Digit PIN">
             <input style={{...inp,letterSpacing:4,fontWeight:700,textAlign:"center"}} type="tel" maxLength={4} placeholder="••••" value={pin} onChange={e=>setPin(e.target.value.replace(/\D/g,"").slice(0,4))} disabled={isLocked} onKeyDown={e=>e.key==="Enter"&&lookup()}/>
@@ -1992,14 +1997,15 @@ function ParentPortalResults({ data, matricule, pin, onBack, onExit }) {
 
       <div style={{padding:"14px 12px",maxWidth:600,margin:"0 auto"}}>
         <ParentMaintenanceFee matricule={matricule} pin={pin}/>
-        <div style={{display:"flex",background:C.white,borderRadius:10,padding:3,marginBottom:13,boxShadow:"0 1px 3px rgba(0,0,0,0.06)"}}>
-          {[["marks","📝 Marks"],["attendance","🗓️ Attendance"],["fees","💰 Fees"], ["papers","📚 Papers"], ...(f5Student ? [["subjects","📚 Subjects"]] : [])].map(([k,l]) => (
-            <button key={k} onClick={()=>setTab(k)} style={{flex:1,padding:"9px 4px",borderRadius:7,border:"none",cursor:"pointer",fontWeight:700,fontSize:12,background:tab===k?C.navy:"transparent",color:tab===k?C.white:C.gray}}>{l}</button>
+        <div style={{display:"flex",gap:2,overflowX:"auto",background:C.white,borderRadius:10,padding:3,marginBottom:13,boxShadow:"0 1px 3px rgba(0,0,0,0.06)"}}>
+          {[["marks","📝 Marks"],["attendance","🗓️ Attendance"],["fees","💰 Fees"],["timetable","🕒 Timetable"],["papers","📚 Papers"], ...(f5Student ? [["subjects","📚 Subjects"]] : [])].map(([k,l]) => (
+            <button key={k} onClick={()=>setTab(k)} style={{flex:"1 0 auto",whiteSpace:"nowrap",padding:"9px 10px",borderRadius:7,border:"none",cursor:"pointer",fontWeight:700,fontSize:12,background:tab===k?C.navy:"transparent",color:tab===k?C.white:C.gray}}>{l}</button>
           ))}
         </div>
 
         {tab==="subjects" && f5Student && <ParentF5Subjects matricule={matricule} pin={pin}/>}
         {tab==="papers" && <ParentGcePapers matricule={matricule} pin={pin}/>}
+        {tab==="timetable" && <ParentTimetable matricule={matricule} pin={pin}/>}
 
         {tab==="marks" && marksNow.length>0 && (
           <div style={{background:C.white,borderRadius:10,padding:12,marginBottom:11,boxShadow:"0 1px 3px rgba(0,0,0,0.06)"}}>
@@ -2212,7 +2218,7 @@ function PayFeesPanel({ matricule, pin, balance, onSubmitted }) {
           </div>
           <ol style={{fontSize:12,color:C.gray,paddingLeft:18,marginBottom:14,lineHeight:1.8}}>
             <li>Dial the code above on the phone paying via MTN Mobile Money</li>
-            <li>Confirm the payment of <strong>{Number(amount).toLocaleString()} FCFA</strong> to Saker Baptist Comprehensive College Bawe</li>
+            <li>Confirm the payment of <strong>{Number(amount).toLocaleString()} FCFA</strong> to {SCHOOL.name}</li>
             <li>Take a screenshot of the confirmation message</li>
             <li>Come back here and upload it</li>
           </ol>
@@ -2327,7 +2333,7 @@ async function exportBackup(canFees) {
     { name:"Teachers", rows: teachers.map(t => ({ Name:t.name, Email:t.email, Active:t.active===false?"No":"Yes", "Class teacher of":t.class_teacher_of||"", Classes: FORMS.filter(f=>teacherSubjectsIn(t,f).length).map(f=>f+": "+teacherSubjectsIn(t,f).join(", ")).join(" | ") })) },
     { name:"Class remarks", rows: rem.map(r => ({ Matricule:r.student_id, Name:nm(r.student_id), Form:fm(r.student_id), Year:r.acad_year, Term:r.term, Conduct:r.conduct||"", Remark:r.remark||"" })) },
     { name:"Deadlines", rows: dl.map(d => ({ Year:d.acad_year, Sequence:d.seq, Deadline:d.deadline })) },
-  ], `SBCC-Backup-${todayStr()}.xlsx`);
+  ], `${SCHOOL.code}-Backup-${todayStr()}.xlsx`);
 }
 
 function DashboardPage({ ctx, setPage }) {
@@ -2347,10 +2353,10 @@ function DashboardPage({ ctx, setPage }) {
   return (
     <div>
       <div style={{background:`linear-gradient(135deg,${C.navy},${C.navyMid})`,borderRadius:12,padding:"18px",marginBottom:16,color:C.white,display:"flex",alignItems:"center",gap:14}}>
-        <img src={SCHOOL_LOGO} alt="SBCC Bawe crest" style={{width:76,height:76,objectFit:"contain",flexShrink:0,filter:"drop-shadow(0 2px 6px rgba(0,0,0,0.35))"}}/>
+        <img src={SCHOOL_LOGO} alt={`${SCHOOL.short} crest`} style={{width:76,height:76,objectFit:"contain",flexShrink:0,filter:"drop-shadow(0 2px 6px rgba(0,0,0,0.35))"}}/>
         <div style={{minWidth:0}}>
           <h2 style={{margin:0,fontSize:17,fontWeight:800}}>Welcome, {auth.user.name.split(" ")[0]}! 👋</h2>
-          <p style={{margin:"4px 0 0",color:"rgba(255,255,255,0.6)",fontSize:12}}>Academic Year {ACTIVE_YEAR} · Saker Baptist Comprehensive College Bawe</p>
+          <p style={{margin:"4px 0 0",color:"rgba(255,255,255,0.6)",fontSize:12}}>Academic Year {ACTIVE_YEAR} · {SCHOOL.name}</p>
         </div>
       </div>
       <MissingMarksAlert ctx={ctx} setPage={setPage}/>
@@ -2480,9 +2486,9 @@ function RegistrationPage({ ctx }) {
     const html = `<div style="font-family:Segoe UI,sans-serif;padding:14px;color:#0D2340">
       <div style="max-width:360px;margin:0 auto;border:2px solid #0D2340;border-radius:10px;overflow:hidden">
         <div style="background:#0D2340;color:#fff;padding:14px;text-align:center">
-          <img src="${SCHOOL_LOGO}" alt="SBCC" style="width:54px;height:54px;object-fit:contain">
-          <h2 style="font-size:14px;font-weight:900;margin:4px 0">SAKER BAPTIST COMPREHENSIVE COLLEGE BAWE</h2>
-          <p style="font-size:9px;opacity:.65;margin:0">NGEPTANG · NONI · NW REGION</p>
+          <img src="${SCHOOL_LOGO}" alt="${SCHOOL.code}" style="width:54px;height:54px;object-fit:contain">
+          <h2 style="font-size:14px;font-weight:900;margin:4px 0">${SCHOOL.nameUpper}</h2>
+          <p style="font-size:9px;opacity:.65;margin:0">${SCHOOL.placeRegion}</p>
           <div style="background:#C9962A;display:inline-block;padding:2px 12px;border-radius:10px;font-size:10px;font-weight:800;margin-top:7px">REGISTRATION RECEIPT</div>
           ${receipt.reg_fee===REG_LATE?'<div style="margin-top:4px;background:#fbbf24;color:#78350f;display:inline-block;padding:2px 9px;border-radius:9px;font-size:9px;font-weight:700">LATE REGISTRATION</div>':""}
         </div>
@@ -2642,9 +2648,9 @@ function RegistrationPage({ ctx }) {
               )}
               <div style={{background:C.white,borderRadius:11,overflow:"hidden",border:`2px solid ${C.navy}`,maxWidth:360,margin:"0 auto 13px"}}>
                 <div style={{background:`linear-gradient(135deg,${C.navy},${C.navyMid})`,color:C.white,padding:"14px",textAlign:"center"}}>
-                  <img src={SCHOOL_LOGO} alt="SBCC Bawe" style={{width:54,height:54,objectFit:"contain"}}/>
-                  <h2 style={{margin:"4px 0",fontSize:14,fontWeight:900}}>SAKER BAPTIST COMPREHENSIVE COLLEGE BAWE</h2>
-                  <p style={{margin:0,opacity:.6,fontSize:9}}>NGEPTANG · NONI · NW REGION</p>
+                  <img src={SCHOOL_LOGO} alt={`${SCHOOL.short}`} style={{width:54,height:54,objectFit:"contain"}}/>
+                  <h2 style={{margin:"4px 0",fontSize:14,fontWeight:900}}>{SCHOOL.nameUpper}</h2>
+                  <p style={{margin:0,opacity:.6,fontSize:9}}>{SCHOOL.placeRegion}</p>
                   <div style={{marginTop:7,background:C.gold,display:"inline-block",borderRadius:11,padding:"2px 12px",fontSize:10,fontWeight:800}}>REGISTRATION RECEIPT</div>
                 </div>
                 <div style={{padding:"12px 13px"}}>
@@ -2693,7 +2699,7 @@ function BulkImportPanel({ students, saveStudent, auth, onDone }) {
       { "Name":"John Nkeng Tabi", "Form":"Form 1", "Gender":"Male",   "Date of Birth":"2013-04-15", "Parent/Guardian":"Mrs. Tabi", "Phone":"677123456", "Address":"Ngeptang" },
       { "Name":"Grace Fon Achu",  "Form":"Form 2", "Gender":"Female", "Date of Birth":"2012-09-02", "Parent/Guardian":"Mr. Achu",  "Phone":"677987654", "Address":"Noni" },
     ];
-    exportToExcel(sample, "SBCC-Bulk-Import-Template.xlsx", "Students");
+    exportToExcel(sample, `${SCHOOL.code}-Bulk-Import-Template.xlsx`, "Students");
   }
 
   function normalizeGender(v) {
@@ -2942,14 +2948,14 @@ function StudentsPage({ ctx }) {
     if (filter.form) {
       // A single form is already selected — one sheet is enough
       const rows = filtered.map(studentExportRow);
-      exportToExcel(rows, `SBCC-Students-${filter.form.replace(" ","")}-${sel_year_safe()}.xlsx`, filter.form);
+      exportToExcel(rows, `${SCHOOL.code}-Students-${filter.form.replace(" ","")}-${sel_year_safe()}.xlsx`, filter.form);
     } else {
       // No form filter — split into one sheet per class, all in one workbook
       const sheets = FORMS.map(f => ({
         name: f,
         rows: filtered.filter(s=>s.form===f).map(studentExportRow),
       }));
-      exportToExcelMultiSheet(sheets, `SBCC-Students-AllForms-${sel_year_safe()}.xlsx`);
+      exportToExcelMultiSheet(sheets, `${SCHOOL.code}-Students-AllForms-${sel_year_safe()}.xlsx`);
     }
   }
   function sel_year_safe(){ return ACTIVE_YEAR.replace("/","-"); }
@@ -3457,7 +3463,7 @@ function idCardDocs(list, year) {
       ? `<img src="${st.photo_url}" alt="" style="width:20mm;height:25mm;object-fit:cover;border:0.3mm solid #0D2340;display:block">`
       : `<div style="width:20mm;height:25mm;border:0.3mm dashed #999;box-sizing:border-box;display:flex;align-items:center;justify-content:center;font-size:6pt;color:#888;text-align:center">Photo</div>`;
     return `<div class="c">
-      <div class="top"><img src="${SCHOOL_LOGO}" alt="" style="width:9mm;height:9mm;object-fit:contain"><div><div class="sc">SAKER BAPTIST COMPREHENSIVE COLLEGE BAWE</div><div class="tt">Student ID Card · ${escHtml(year)}</div></div></div>
+      <div class="top"><img src="${SCHOOL_LOGO}" alt="" style="width:9mm;height:9mm;object-fit:contain"><div><div class="sc">${SCHOOL.nameUpper}</div><div class="tt">Student ID Card · ${escHtml(year)}</div></div></div>
       <div class="bd">${photo}<div class="in"><div class="nm">${escHtml(st.name)}</div><div class="ln"><b>Matricule:</b> ${escHtml(st.id)}</div><div class="ln"><b>Class:</b> ${escHtml(st.form)}</div>${st.gender?`<div class="ln"><b>Sex:</b> ${escHtml(st.gender)}</div>`:""}</div></div>
       <div class="ft"><span>Holder's signature</span><span>Principal</span></div>
     </div>`;
@@ -3577,7 +3583,7 @@ function TeachersPage({ ctx }) {
   }
 
   function copyLogin(email, password) {
-    const text = `SBCC Bawe school portal\nEmail: ${email}\nPassword: ${password}\n${window.location.origin}`;
+    const text = `${SCHOOL.short} school portal\nEmail: ${email}\nPassword: ${password}\n${window.location.origin}`;
     navigator.clipboard?.writeText(text).then(() => alert("Login details copied.")).catch(() => alert("Could not copy. Please write them down."));
   }
 
@@ -4201,7 +4207,7 @@ function f5SummaryDocs(ranked, meta) {
     th{background:#E8EEF7} td.l{text-align:left} .bad{color:#B91C1C} .ok{color:#15803D;font-weight:700}
     .foot{margin-top:4mm;font-size:8pt;color:#555;text-align:center}
   </style></head><body>
-    <h1>Saker Baptist Comprehensive College Bawe</h1>
+    <h1>${SCHOOL.name}</h1>
     <h2>Form 5 · ${escHtml(meta.assess)} · ${escHtml(meta.year)} — Class Summary</h2>
     <table><thead><tr><th>Rank</th><th>Name</th><th>Cand. No</th><th>Subj. written</th><th>${meta.isG?"Grades":"Average /20"}</th><th>${meta.isG?"Passed":"Grade"}</th><th>${meta.isG?"Failed subjects":"Passed (A–C)"}</th>${meta.isG?"":"<th>Failed subjects</th>"}</tr></thead><tbody>
     ${chunk.map(r => `<tr><td>${r.rank}</td><td class="l">${escHtml(r.st.name)}</td><td>${escHtml(f5CandNo(meta.settings, r.st))}</td><td>${r.entered}/${r.written}</td>
@@ -4224,7 +4230,7 @@ function f5SlipDocs(ranked, year, settings) {
       td.l{text-align:left} .ok{color:#15803D;font-weight:700} .bad{color:#B91C1C;font-weight:700}
       .meta td{border:none;text-align:left;padding:1.2mm 0} .foot{margin-top:14mm;font-size:9pt;color:#555;text-align:center}
     </style></head><body>
-      <h1>Saker Baptist Comprehensive College Bawe</h1>
+      <h1>${SCHOOL.name}</h1>
       <h2>Form 5 · GCE Statement of Results · ${escHtml(year)}</h2>
       <table class="meta"><tr><td><b>Name:</b> ${escHtml(r.st.name)}</td><td><b>Matricule:</b> ${escHtml(r.st.id)}</td></tr>
       <tr><td><b>Candidate No:</b> ${escHtml(f5CandNo(settings, r.st))}</td><td><b>Subjects passed (A–C):</b> ${r.passed} / ${r.entered}</td></tr></table>
@@ -4255,7 +4261,7 @@ function F5Summary({ ctx }) {
       else { o["Average /20"] = r.avg!==null ? Number(r.avg.toFixed(2)) : ""; o["Grade"] = r.grade; o["Passed (A–C)"] = r.passed; o["Failed subjects"] = r.failed.join(", "); }
       return o;
     });
-    exportToExcel(out, `SBCC-Form5-${assess.replace(/\s+/g,"")}-${year.replace("/","-")}.xlsx`, "Form 5 "+assess);
+    exportToExcel(out, `${SCHOOL.code}-Form5-${assess.replace(/\s+/g,"")}-${year.replace("/","-")}.xlsx`, "Form 5 "+assess);
   }
   async function pdf() {
     if (!ranked.length) { alert("No marks entered yet for this assessment."); return; }
@@ -4351,10 +4357,10 @@ function F5Gce({ ctx }) {
   const card = { background:C.white, borderRadius:10, padding:12, marginBottom:11, boxShadow:"0 1px 3px rgba(0,0,0,0.06)" };
   const pct = (a,b) => b ? Math.round(a/b*100)+"%" : "—";
   function xlSubjects() {
-    exportToExcel(data.subjects.map(o => ({ Subject:o.sub, Written:o.written, Entered:o.entered, Passed:o.passed, "Pass rate":pct(o.passed,o.entered), A:o.dist.A||0, B:o.dist.B||0, C:o.dist.C||0, D:o.dist.D||0, E:o.dist.E||0, U:o.dist.U||0, "Up vs Regional":o.up, "Same":o.same, "Down":o.down })), `SBCC-GCE-Subjects-${year.replace("/","-")}.xlsx`, "GCE subjects");
+    exportToExcel(data.subjects.map(o => ({ Subject:o.sub, Written:o.written, Entered:o.entered, Passed:o.passed, "Pass rate":pct(o.passed,o.entered), A:o.dist.A||0, B:o.dist.B||0, C:o.dist.C||0, D:o.dist.D||0, E:o.dist.E||0, U:o.dist.U||0, "Up vs Regional":o.up, "Same":o.same, "Down":o.down })), `${SCHOOL.code}-GCE-Subjects-${year.replace("/","-")}.xlsx`, "GCE subjects");
   }
   function xlStudents() {
-    exportToExcel(data.stu.map(x => ({ Name:x.st.name, Matricule:x.st.id, "Candidate No":f5CandNo(settings, x.st), "Pre Mock avg /20":x.pre!==null?Number(x.pre.toFixed(2)):"", "Regional Mock avg /20":x.reg!==null?Number(x.reg.toFixed(2)):"", "GCE subjects entered":x.entered, "GCE passed (A–C)":x.passed })), `SBCC-GCE-Students-${year.replace("/","-")}.xlsx`, "GCE students");
+    exportToExcel(data.stu.map(x => ({ Name:x.st.name, Matricule:x.st.id, "Candidate No":f5CandNo(settings, x.st), "Pre Mock avg /20":x.pre!==null?Number(x.pre.toFixed(2)):"", "Regional Mock avg /20":x.reg!==null?Number(x.reg.toFixed(2)):"", "GCE subjects entered":x.entered, "GCE passed (A–C)":x.passed })), `${SCHOOL.code}-GCE-Students-${year.replace("/","-")}.xlsx`, "GCE students");
   }
   return (
     <div>
@@ -4416,7 +4422,7 @@ function f5CardDocs(list, year, settings) {
       : `<div style="width:22mm;height:28mm;border:0.4mm dashed #999;box-sizing:border-box;display:flex;align-items:center;justify-content:center;font-size:7pt;color:#888;text-align:center">Paste<br>photo</div>`;
     const cn = f5CandNo(settings, st);
     return `<div class="card">
-      <div class="hd"><img src="${SCHOOL_LOGO}" alt="" style="width:11mm;height:11mm;object-fit:contain"><div><div class="sc">Saker Baptist Comprehensive College Bawe</div><div class="tt">GCE Examination Card · ${escHtml(year)}</div></div></div>
+      <div class="hd"><img src="${SCHOOL_LOGO}" alt="" style="width:11mm;height:11mm;object-fit:contain"><div><div class="sc">${SCHOOL.name}</div><div class="tt">GCE Examination Card · ${escHtml(year)}</div></div></div>
       <div class="id">${photo}<div class="info"><div class="nm">${escHtml(st.name)}</div><div class="ln"><b>Matricule:</b> ${escHtml(st.id)}</div><div class="ln"><b>Class:</b> Form 5</div><div class="cn"><span>Candidate No</span><b>${cn ? escHtml(cn) : "&nbsp;"}</b></div></div></div>
       <div class="sh">Subjects written (${subs.length})</div>
       <div class="subs"><div>${col(subs.slice(0,half),0)}</div><div>${col(subs.slice(half),half)}</div></div>
@@ -4538,7 +4544,7 @@ function certificateDocs(items, year, period) {
     .what{font-size:15pt;line-height:1.6;margin:6mm 10mm} .sg{display:flex;justify-content:space-around;margin-top:38mm;font-size:11pt} .sg span{border-top:0.3mm solid #111;width:60mm;padding-top:1.5mm}
   </style></head><body><div class="b"><div class="in"></div><div class="c">
     <img src="${SCHOOL_LOGO}" alt="" style="width:30mm;height:30mm;object-fit:contain">
-    <h1>SAKER BAPTIST COMPREHENSIVE COLLEGE BAWE</h1>
+    <h1>${SCHOOL.nameUpper}</h1>
     <h2>Certificate of Excellence</h2>
     <div class="t">This certificate is proudly awarded to</div>
     <div class="nm">${escHtml(it.st.name)}</div>
@@ -4655,7 +4661,7 @@ function classSummaryDocs(ranked, meta) {
     th{background:#E8EEF7} td.l{text-align:left} .bad{color:#B91C1C} .ok{color:#15803D;font-weight:700}
     .foot{margin-top:4mm;font-size:8pt;color:#555;text-align:center}
   </style></head><body>
-    <h1>Saker Baptist Comprehensive College Bawe</h1>
+    <h1>${SCHOOL.name}</h1>
     <h2>${escHtml(meta.form)} · ${escHtml(meta.period)} · ${escHtml(meta.year)} — Class Summary</h2>
     <table><thead><tr><th>Rank</th><th>Name</th><th>Subj.</th><th>Average /20</th><th>Grade</th><th>Passed</th><th>Failed subjects</th>${dec?"<th>Decision</th>":""}</tr></thead><tbody>
     ${chunk.map(r => `<tr><td>${r.rank}</td><td class="l">${escHtml(r.st.name)}</td><td>${r.entered}</td><td><b>${r.avg.toFixed(2)}</b></td><td><b>${escHtml(r.grade)}</b></td><td class="ok">${r.passed}/${r.entered}</td><td class="l bad">${escHtml(r.failed.join(", "))}</td>${dec?`<td class="${r.decision==="Promoted"?"ok":"bad"}"><b>${r.decision}</b></td>`:""}</tr>`).join("")}
@@ -4682,7 +4688,7 @@ function ClassSummaryPanel({ ctx }) {
       if (period==="Annual") o["Decision"] = r.decision;
       return o;
     });
-    exportToExcel(out, `SBCC-${form.replace(/\s+/g,"")}-${period.replace(/\s+/g,"")}-${year.replace("/","-")}.xlsx`, `${form} ${period}`.slice(0,31));
+    exportToExcel(out, `${SCHOOL.code}-${form.replace(/\s+/g,"")}-${period.replace(/\s+/g,"")}-${year.replace("/","-")}.xlsx`, `${form} ${period}`.slice(0,31));
   }
   async function pdf() {
     if (!ranked.length) { alert("No marks entered yet for this selection."); return; }
@@ -4790,7 +4796,7 @@ function SubjectResultsPage({ ctx }) {
   function excel() {
     if (!data?.done.length) { alert("Nothing to export yet."); return; }
     exportToExcel(data.done.map((r,i) => ({ Rank:i+1, Name:r.st.name, Matricule:r.st.id, [isGce?"Grade":"Score /20"]: isGce ? r.grade : Number(r.v.toFixed(2)), Grade:r.grade, Result:r.pass?"Pass":"Fail" })),
-      `SBCC-${subV.replace(/[^A-Za-z]/g,"")}-${formV.replace(/\s+/g,"")}-${periodV.replace(/\s+/g,"")}.xlsx`, subV.slice(0,31));
+      `${SCHOOL.code}-${subV.replace(/[^A-Za-z]/g,"")}-${formV.replace(/\s+/g,"")}-${periodV.replace(/\s+/g,"")}.xlsx`, subV.slice(0,31));
   }
   return (
     <div>
@@ -5506,13 +5512,13 @@ function reportCardParts(student, env, sel, conduct) {
 
   <table><tr>
     <td class="gov"><b>REPUBLIC OF CAMEROON</b><br>Peace – Work – Fatherland<br>Ministry of Secondary Education</td>
-    <td style="text-align:center;vertical-align:middle"><img src="${SCHOOL_LOGO}" alt="SBCC" style="width:19mm;height:19mm;object-fit:contain"></td>
+    <td style="text-align:center;vertical-align:middle"><img src="${SCHOOL_LOGO}" alt="${SCHOOL.code}" style="width:19mm;height:19mm;object-fit:contain"></td>
     <td class="gov" style="text-align:right"><b>REPUBLIQUE DU CAMEROUN</b><br>Paix – Travail – Patrie<br>Ministère De l'Enseignement</td>
   </tr></table>
 
   <div style="background:#1a56a0;color:#fff;text-align:center;padding:2mm 2mm">
-    <div style="font-size:14.5pt;font-weight:900;letter-spacing:.4px">SAKER BAPTIST COMPREHENSIVE COLLEGE BAWE</div>
-    <div style="font-size:8pt;margin-top:.5mm;opacity:.9">Motto: Quality, Discipline, and Excellence education</div>
+    <div style="font-size:14.5pt;font-weight:900;letter-spacing:.4px">${SCHOOL.nameUpper}</div>
+    <div style="font-size:8pt;margin-top:.5mm;opacity:.9">Motto: ${SCHOOL.motto}</div>
   </div>
 
   <div style="text-align:center">
@@ -5579,7 +5585,7 @@ function reportCardParts(student, env, sel, conduct) {
     : "Grading (out of 20): A Excellent 17–20 · B+ Very Good 15–16.9 · B Good 13–14.9 · C+ Fairly Good 11–12.9 · C Average 10–10.9 · D Pass 9–9.9 · F Fail below 9"}
   </div>
   <div style="margin-top:auto;font-size:7pt;color:#888;text-align:center;border-top:1px dashed #ccc;padding-top:1.2mm">
-    Saker Baptist Comprehensive College Bawe · ${escHtml(sel.year)} · Printed: ${new Date().toLocaleDateString("en-GB")}
+    ${SCHOOL.name} · ${escHtml(sel.year)} · Printed: ${new Date().toLocaleDateString("en-GB")}
   </div>
 </div>`;
     return { css, sheet };
@@ -5746,7 +5752,7 @@ function ReportsPageInner({ ctx }) {
     try {
       const blob = await htmlDocsToPdfBlob([buildPrintHTML()]);
       downloadBlob(blob, "Report-Card-"+student.name.replace(/[^A-Za-z0-9]+/g,"-")+"-"+periodLabel.replace(/\s+/g,"")+".pdf");
-      const text = "Good day "+(student.parent||"Sir/Madam")+", please find attached "+student.name+"'s "+periodLabel+" report card ("+sel.year+") from Saker Baptist Comprehensive College Bawe.";
+      const text = "Good day "+(student.parent||"Sir/Madam")+", please find attached "+student.name+"'s "+periodLabel+" report card ("+sel.year+`) from ${SCHOOL.name}.`;
       const url = "https://wa.me/"+num+"?text="+encodeURIComponent(text);
       if (win) win.location.href = url; else window.location.href = url;
     } catch(e) {
@@ -6210,9 +6216,9 @@ function printCouncilReport(meeting, decisions, snap, teacherNames=[]) {
   </style>
   <div class="rep">
     <div style="text-align:center;border-bottom:3px double #0D2340;padding-bottom:8px">
-      <img src="${SCHOOL_LOGO}" alt="SBCC" style="width:70px;height:70px;object-fit:contain">
-      <div style="font-size:16px;font-weight:900;margin-top:3px">SAKER BAPTIST COMPREHENSIVE COLLEGE BAWE</div>
-      <div style="font-size:9px;color:#6B7280">NGEPTANG · NONI · NW REGION</div>
+      <img src="${SCHOOL_LOGO}" alt="${SCHOOL.code}" style="width:70px;height:70px;object-fit:contain">
+      <div style="font-size:16px;font-weight:900;margin-top:3px">${SCHOOL.nameUpper}</div>
+      <div style="font-size:9px;color:#6B7280">${SCHOOL.placeRegion}</div>
       <div style="display:inline-block;margin-top:7px;background:#0D2340;color:#fff;padding:3px 18px;border-radius:12px;font-weight:800;font-size:11px;letter-spacing:.5px">CLASS COUNCIL REPORT</div>
     </div>
 
@@ -6688,7 +6694,7 @@ function FeesPageInner({ ctx }) {
       // A single form is already selected — one sheet is enough
       const scope = allActive.filter(s => s.form===filter.form).sort((a,b)=>a.name.localeCompare(b.name));
       if (!scope.length) { alert("No students to export."); return; }
-      exportToExcel(scope.map(feeExportRow), `SBCC-Fees-${filter.form.replace(" ","")}-2026-2027.xlsx`, filter.form);
+      exportToExcel(scope.map(feeExportRow), `${SCHOOL.code}-Fees-${filter.form.replace(" ","")}-2026-2027.xlsx`, filter.form);
     } else {
       // No form filter — split into one sheet per class, all in one workbook
       if (!allActive.length) { alert("No students to export."); return; }
@@ -6696,7 +6702,7 @@ function FeesPageInner({ ctx }) {
         name: f,
         rows: allActive.filter(s=>s.form===f).sort((a,b)=>a.name.localeCompare(b.name)).map(feeExportRow),
       }));
-      exportToExcelMultiSheet(sheets, `SBCC-Fees-AllForms-2026-2027.xlsx`);
+      exportToExcelMultiSheet(sheets, `${SCHOOL.code}-Fees-AllForms-2026-2027.xlsx`);
     }
   }
 
@@ -6755,9 +6761,9 @@ function FeesPageInner({ ctx }) {
     const totPd  = debtors.reduce((a,s)=>a+(feesMap[s.id]?.paid||0),0);
     const html   = `<div style="font-family:Segoe UI,Arial,sans-serif;padding:12px;max-width:780px;margin:0 auto;color:#0D2340">
       <div style="text-align:center;margin-bottom:12px">
-        <img src="${SCHOOL_LOGO}" alt="SBCC" style="width:48px;height:48px;object-fit:contain">
-        <h2 style="font-size:15px;font-weight:900;margin:3px 0">SAKER BAPTIST COMPREHENSIVE COLLEGE BAWE</h2>
-        <p style="font-size:9px;color:#6B7280;margin:0">NGEPTANG · NONI · NW REGION</p>
+        <img src="${SCHOOL_LOGO}" alt="${SCHOOL.code}" style="width:48px;height:48px;object-fit:contain">
+        <h2 style="font-size:15px;font-weight:900;margin:3px 0">${SCHOOL.nameUpper}</h2>
+        <p style="font-size:9px;color:#6B7280;margin:0">${SCHOOL.placeRegion}</p>
         <div style="margin-top:7px;background:#B91C1C;display:inline-block;padding:3px 16px;border-radius:10px;color:#fff;font-size:11px;font-weight:800">SCHOOL FEES DEFAULTER LIST</div>
         <p style="font-size:9.5px;color:#374151;margin-top:5px">Below <strong>${threshold}%</strong> · Total fee: <strong>${TOTAL_FEE.toLocaleString()} FCFA</strong> · Academic Year ${ACTIVE_YEAR} · ${new Date().toLocaleDateString("en-GB")}</p>
       </div>
@@ -6767,7 +6773,7 @@ function FeesPageInner({ ctx }) {
         <div style="background:#FFFBEB;border-radius:6px;padding:8px;border-left:3px solid #C9962A"><div style="font-size:17px;font-weight:900;color:#C9962A">${totPd.toLocaleString()} F</div><div style="font-size:9px;color:#6B7280">Partially Paid</div></div>
       </div>
       ${sections}
-      <p style="font-size:8px;color:#9CA3AF;text-align:center;margin-top:10px">Confidential — administrative use only · Saker Baptist Comprehensive College Bawe</p>
+      <p style="font-size:8px;color:#9CA3AF;text-align:center;margin-top:10px">Confidential — administrative use only · ${SCHOOL.name}</p>
     </div>`;
     domPrint("sbc-fees", html, "A4 portrait", "7mm");
   }
@@ -6888,7 +6894,7 @@ function FeesPageInner({ ctx }) {
               {bal>0 && (() => {
                 const num = waNumber(s.phone);
                 if (!num) return <span style={{fontSize:11,color:C.gray}}>No parent phone</span>;
-                const msg = `Dear ${s.parent||"Parent/Guardian"}, this is a reminder from Saker Baptist Comprehensive College Bawe. ${s.name} (${s.form}) has an outstanding school fees balance of ${bal.toLocaleString()} FCFA (paid ${paid.toLocaleString()} of ${TOTAL_FEE.toLocaleString()} FCFA). Kindly settle it at your earliest convenience. Thank you.`;
+                const msg = `Dear ${s.parent||"Parent/Guardian"}, this is a reminder from ${SCHOOL.name}. ${s.name} (${s.form}) has an outstanding school fees balance of ${bal.toLocaleString()} FCFA (paid ${paid.toLocaleString()} of ${TOTAL_FEE.toLocaleString()} FCFA). Kindly settle it at your earliest convenience. Thank you.`;
                 const lnk = (href, color, text) => <a href={href} target="_blank" rel="noreferrer" style={{padding:"4px 10px",background:color+"18",color,border:`1px solid ${color}30`,borderRadius:6,fontWeight:700,fontSize:12,textDecoration:"none",whiteSpace:"nowrap"}}>{text}</a>;
                 return <>
                   {lnk(`https://wa.me/${num}?text=${encodeURIComponent(msg)}`, "#128C7E", "💬 WhatsApp reminder")}
@@ -6975,7 +6981,7 @@ function feeStatementDocs(list, feesMap, plan, paysByStudent) {
     const col = { Paid:"#15803D", Overdue:"#B91C1C", "Part paid":"#C9962A", Upcoming:"#555" };
     const pays = (paysByStudent[st.id]||[]);
     return `<div class="st">
-      <div class="hd"><img src="${SCHOOL_LOGO}" alt="" style="width:15mm;height:15mm;object-fit:contain"><div><div class="sc">Saker Baptist Comprehensive College Bawe</div><div class="tt">Fee statement · ${escHtml(ACTIVE_YEAR)} · printed ${new Date().toLocaleDateString("en-GB")}</div></div></div>
+      <div class="hd"><img src="${SCHOOL_LOGO}" alt="" style="width:15mm;height:15mm;object-fit:contain"><div><div class="sc">${SCHOOL.name}</div><div class="tt">Fee statement · ${escHtml(ACTIVE_YEAR)} · printed ${new Date().toLocaleDateString("en-GB")}</div></div></div>
       <table class="m"><tr><td><b>Name:</b> ${escHtml(st.name)}</td><td><b>Matricule:</b> ${escHtml(st.id)}</td></tr><tr><td><b>Class:</b> ${escHtml(st.form)}</td><td><b>Parent/Guardian:</b> ${escHtml(st.parent||"—")}</td></tr></table>
       <table class="t"><thead><tr><th>Instalment</th><th>Due date</th><th>Amount</th><th>Paid</th><th>Owing</th><th>Status</th></tr></thead><tbody>
       ${fs.rows.map((r,i)=>`<tr><td>${i+1}</td><td>${fmtDate(r.due)}</td><td>${r.amt.toLocaleString("en-GB")}</td><td>${r.got.toLocaleString("en-GB")}</td><td>${r.owing.toLocaleString("en-GB")}</td><td style="color:${col[r.status]};font-weight:700">${r.status}</td></tr>`).join("")}
@@ -7038,7 +7044,7 @@ function feeReceiptCell(it, cashier, plan) {
       + (fs.nextDue ? `<div class="nx">Next instalment due: <b>${fmtDate(fs.nextDue)}</b></div>` : "")
     : "";
   return `<div class="rc">
-    <div class="hd"><img src="${SCHOOL_LOGO}" alt="" style="width:13mm;height:13mm;object-fit:contain"><div><div class="sc">Saker Baptist Comprehensive College Bawe</div><div class="sub">Ngeptang · Noni · NW Region</div></div></div>
+    <div class="hd"><img src="${SCHOOL_LOGO}" alt="" style="width:13mm;height:13mm;object-fit:contain"><div><div class="sc">${SCHOOL.name}</div><div class="sub">Ngeptang · Noni · NW Region</div></div></div>
     <div class="ttl">FEE RECEIPT</div>
     ${it.copy ? `<div class="cp">${escHtml(it.copy)}</div>` : ""}
     <div class="no"><span>Receipt No: <b>${escHtml(recNo)}</b></span><span>Date: <b>${date}</b></span></div>
@@ -7122,7 +7128,7 @@ function FeeStatementsModal({ ctx, onClose }) {
       const docs = pages.map((chunk,pi) => `<!DOCTYPE html><html><head><meta charset="utf-8"><style>
         body{font-family:Arial,Helvetica,sans-serif;margin:0;padding:12mm 10mm;color:#111;font-size:9.5pt} h1{font-size:14pt;margin:0;text-align:center} h2{font-size:10.5pt;margin:1mm 0 4mm;text-align:center;font-weight:600;color:#333}
         table{width:100%;border-collapse:collapse} th,td{border:1px solid #999;padding:1.3mm 1.6mm;font-size:8.5pt;text-align:center} th{background:#E8EEF7} td.l{text-align:left} .bad{color:#B91C1C;font-weight:700} .foot{margin-top:4mm;font-size:8pt;color:#555;text-align:center}
-      </style></head><body><h1>Saker Baptist Comprehensive College Bawe</h1><h2>Fees overdue on ${fmtDate(localToday())}${form?` · ${escHtml(form)}`:""}</h2>
+      </style></head><body><h1>${SCHOOL.name}</h1><h2>Fees overdue on ${fmtDate(localToday())}${form?` · ${escHtml(form)}`:""}</h2>
       <table><thead><tr><th>#</th><th>Name</th><th>Class</th><th>Paid</th><th>Overdue</th><th>Balance</th><th>Next due</th><th>Parent phone</th></tr></thead><tbody>
       ${chunk.map((x,i)=>`<tr><td>${pi*per+i+1}</td><td class="l">${escHtml(x.st.name)}</td><td>${escHtml(x.st.form)}</td><td>${x.fs.paid.toLocaleString("en-GB")}</td><td class="bad">${x.fs.overdue.toLocaleString("en-GB")}</td><td>${x.fs.balance.toLocaleString("en-GB")}</td><td>${fmtDate(x.fs.nextDue)}</td><td>${escHtml(x.st.phone||"")}</td></tr>`).join("")}
       </tbody></table><div class="foot">${owing.length} student(s) · total overdue ${owing.reduce((a,x)=>a+x.fs.overdue,0).toLocaleString("en-GB")} FCFA · Page ${pi+1} of ${pages.length}</div></body></html>`);
@@ -7132,7 +7138,7 @@ function FeeStatementsModal({ ctx, onClose }) {
   }
   function overdueExcel() {
     if (!owing.length) { alert("Nobody is overdue."); return; }
-    exportToExcel(owing.map(x => ({ Matricule:x.st.id, Name:x.st.name, Class:x.st.form, "Parent/Guardian":x.st.parent||"", Phone:x.st.phone||"", "Paid (FCFA)":x.fs.paid, "Overdue (FCFA)":x.fs.overdue, "Balance (FCFA)":x.fs.balance, "Next due":x.fs.nextDue })), `SBCC-Fees-Overdue-${(form||"All").replace(/\s+/g,"")}.xlsx`, "Overdue");
+    exportToExcel(owing.map(x => ({ Matricule:x.st.id, Name:x.st.name, Class:x.st.form, "Parent/Guardian":x.st.parent||"", Phone:x.st.phone||"", "Paid (FCFA)":x.fs.paid, "Overdue (FCFA)":x.fs.overdue, "Balance (FCFA)":x.fs.balance, "Next due":x.fs.nextDue })), `${SCHOOL.code}-Fees-Overdue-${(form||"All").replace(/\s+/g,"")}.xlsx`, "Overdue");
   }
   return (
     <Modal title="🧾 Fee statements" onClose={onClose}>
@@ -7870,6 +7876,327 @@ function MaintenancePage({ ctx }) {
       })}
     </div>
   );
+}
+
+// ── Tiny QR code maker (byte mode, error correction M, sizes 1 to 10), no outside library needed ──
+const QR_EC_PER_BLOCK = [0, 10, 16, 26, 18, 24, 16, 18, 22, 22, 26];   // index = version
+const QR_NUM_BLOCKS   = [0,  1,  1,  1,  2,  2,  4,  4,  4,  5,  5];
+function qrMul(x, y) { let z = 0; for (let i = 7; i >= 0; i--) { z = (z << 1) ^ ((z >>> 7) * 0x11D); z ^= ((y >>> i) & 1) * x; } return z; }
+function qrDivisor(deg) {
+  const r = new Array(deg).fill(0); r[deg - 1] = 1; let root = 1;
+  for (let i = 0; i < deg; i++) { for (let j = 0; j < deg; j++) { r[j] = qrMul(r[j], root); if (j + 1 < deg) r[j] ^= r[j + 1]; } root = qrMul(root, 2); }
+  return r;
+}
+function qrRemainder(data, div) {
+  const r = div.map(() => 0);
+  for (const b of data) { const f = b ^ r.shift(); r.push(0); div.forEach((c, i) => { r[i] ^= qrMul(c, f); }); }
+  return r;
+}
+function qrRawModules(v) {
+  let r = (16 * v + 128) * v + 64;
+  if (v >= 2) { const n = Math.floor(v / 7) + 2; r -= (25 * n - 10) * n - 55; if (v >= 7) r -= 36; }
+  return r;
+}
+function makeQR(text) {
+  const bytes = Array.from(new TextEncoder().encode(String(text)));
+  let ver = 1;
+  for (; ver <= 10; ver++) {
+    const cap = Math.floor(qrRawModules(ver) / 8) - QR_EC_PER_BLOCK[ver] * QR_NUM_BLOCKS[ver];
+    const need = 4 + (ver < 10 ? 8 : 16) + bytes.length * 8;
+    if (need <= cap * 8) break;
+  }
+  if (ver > 10) throw new Error("QR text too long");
+  const numData = Math.floor(qrRawModules(ver) / 8) - QR_EC_PER_BLOCK[ver] * QR_NUM_BLOCKS[ver];
+  // 1. bits
+  const bits = [];
+  const put = (val, len) => { for (let i = len - 1; i >= 0; i--) bits.push((val >>> i) & 1); };
+  put(4, 4); put(bytes.length, ver < 10 ? 8 : 16); bytes.forEach(b => put(b, 8));
+  put(0, Math.min(4, numData * 8 - bits.length));
+  put(0, (8 - bits.length % 8) % 8);
+  for (let pad = 0xEC; bits.length < numData * 8; pad ^= 0xEC ^ 0x11) put(pad, 8);
+  const data = [];
+  for (let i = 0; i < bits.length; i += 8) { let b = 0; for (let j = 0; j < 8; j++) b = (b << 1) | bits[i + j]; data.push(b); }
+  // 2. error correction and interleave
+  const nb = QR_NUM_BLOCKS[ver], eccLen = QR_EC_PER_BLOCK[ver], raw = Math.floor(qrRawModules(ver) / 8);
+  const shortBlocks = nb - raw % nb, shortLen = Math.floor(raw / nb), div = qrDivisor(eccLen), blocks = [];
+  for (let i = 0, k = 0; i < nb; i++) {
+    const dat = data.slice(k, k + shortLen - eccLen + (i < shortBlocks ? 0 : 1)); k += dat.length;
+    const ecc = qrRemainder(dat, div); if (i < shortBlocks) dat.push(0); blocks.push(dat.concat(ecc));
+  }
+  const all = [];
+  for (let i = 0; i < blocks[0].length; i++) blocks.forEach((bl, j) => { if (i !== shortLen - eccLen || j >= shortBlocks) all.push(bl[i]); });
+  // 3. matrix
+  const size = ver * 4 + 17;
+  const mod = Array.from({ length: size }, () => new Array(size).fill(false));
+  const fn  = Array.from({ length: size }, () => new Array(size).fill(false));
+  const setFn = (x, y, d) => { mod[y][x] = d; fn[y][x] = true; };
+  for (let i = 0; i < size; i++) { setFn(6, i, i % 2 === 0); setFn(i, 6, i % 2 === 0); }
+  const finder = (cx, cy) => { for (let dy = -4; dy <= 4; dy++) for (let dx = -4; dx <= 4; dx++) { const d = Math.max(Math.abs(dx), Math.abs(dy)), x = cx + dx, y = cy + dy; if (x >= 0 && x < size && y >= 0 && y < size) setFn(x, y, d !== 2 && d !== 4); } };
+  finder(3, 3); finder(size - 4, 3); finder(3, size - 4);
+  const na = ver === 1 ? 0 : Math.floor(ver / 7) + 2;
+  const pos = [];
+  if (na) { const step = Math.ceil((ver * 4 + 4) / (na * 2 - 2)) * 2; pos.push(6); for (let p = size - 7; pos.length < na; p -= step) pos.splice(1, 0, p); }
+  for (let i = 0; i < na; i++) for (let j = 0; j < na; j++) {
+    if ((i === 0 && j === 0) || (i === 0 && j === na - 1) || (i === na - 1 && j === 0)) continue;
+    for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) setFn(pos[i] + dx, pos[j] + dy, Math.max(Math.abs(dx), Math.abs(dy)) !== 1);
+  }
+  const bit = (x, i) => ((x >>> i) & 1) !== 0;
+  const drawFormat = mask => {
+    const d = (0 << 3) | mask; let rem = d;                              // 0 = error correction level M
+    for (let i = 0; i < 10; i++) rem = (rem << 1) ^ ((rem >>> 9) * 0x537);
+    const f = ((d << 10) | rem) ^ 0x5412;
+    for (let i = 0; i <= 5; i++) setFn(8, i, bit(f, i));
+    setFn(8, 7, bit(f, 6)); setFn(8, 8, bit(f, 7)); setFn(7, 8, bit(f, 8));
+    for (let i = 9; i < 15; i++) setFn(14 - i, 8, bit(f, i));
+    for (let i = 0; i < 8; i++) setFn(size - 1 - i, 8, bit(f, i));
+    for (let i = 8; i < 15; i++) setFn(8, size - 15 + i, bit(f, i));
+    setFn(8, size - 8, true);
+  };
+  drawFormat(0);
+  if (ver >= 7) {
+    let rem = ver; for (let i = 0; i < 12; i++) rem = (rem << 1) ^ ((rem >>> 11) * 0x1F25);
+    const vb = (ver << 12) | rem;
+    for (let i = 0; i < 18; i++) { const c = bit(vb, i), a = size - 11 + i % 3, b = Math.floor(i / 3); setFn(a, b, c); setFn(b, a, c); }
+  }
+  let idx = 0;
+  for (let right = size - 1; right >= 1; right -= 2) {
+    if (right === 6) right = 5;
+    for (let vert = 0; vert < size; vert++) for (let j = 0; j < 2; j++) {
+      const x = right - j, up = ((right + 1) & 2) === 0, y = up ? size - 1 - vert : vert;
+      if (!fn[y][x] && idx < all.length * 8) { mod[y][x] = bit(all[idx >>> 3], 7 - (idx & 7)); idx++; }
+    }
+  }
+  // 4. choose the mask with the lowest penalty
+  const MASKS = [(x, y) => (x + y) % 2 === 0, (x, y) => y % 2 === 0, (x, y) => x % 3 === 0, (x, y) => (x + y) % 3 === 0,
+    (x, y) => (Math.floor(x / 3) + Math.floor(y / 2)) % 2 === 0, (x, y) => x * y % 2 + x * y % 3 === 0,
+    (x, y) => (x * y % 2 + x * y % 3) % 2 === 0, (x, y) => ((x + y) % 2 + x * y % 3) % 2 === 0];
+  const applyMask = m => { for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) if (!fn[y][x] && MASKS[m](x, y)) mod[y][x] = !mod[y][x]; };
+  const penalty = () => {
+    let p = 0;
+    const lines = [];
+    for (let y = 0; y < size; y++) lines.push(mod[y].map(v => (v ? "1" : "0")).join(""));
+    for (let x = 0; x < size; x++) { let s = ""; for (let y = 0; y < size; y++) s += mod[y][x] ? "1" : "0"; lines.push(s); }
+    for (const s of lines) {
+      let run = 1;
+      for (let i = 1; i < s.length; i++) { if (s[i] === s[i - 1]) { run++; if (run === 5) p += 3; else if (run > 5) p++; } else run = 1; }
+      for (const pat of ["10111010000", "00001011101"]) { let from = 0, k; while ((k = s.indexOf(pat, from)) >= 0) { p += 40; from = k + 1; } }
+    }
+    for (let y = 0; y < size - 1; y++) for (let x = 0; x < size - 1; x++) { const c = mod[y][x]; if (c === mod[y][x + 1] && c === mod[y + 1][x] && c === mod[y + 1][x + 1]) p += 3; }
+    let dark = 0; for (const row of mod) for (const v of row) if (v) dark++;
+    p += (Math.ceil(Math.abs(dark * 20 - size * size * 10) / (size * size)) - 1) * 10;
+    return p;
+  };
+  let best = 0, bestP = Infinity;
+  for (let m = 0; m < 8; m++) { applyMask(m); drawFormat(m); const p = penalty(); if (p < bestP) { bestP = p; best = m; } applyMask(m); }
+  applyMask(best); drawFormat(best);
+  return mod;
+}
+// QR as an SVG picture (quiet zone included), for screens and printing
+function qrSvg(text, px) {
+  const m = makeQR(text), n = m.length, q = 3;
+  let d = "";
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (m[y][x]) d += `M${x + q} ${y + q}h1v1h-1z`;
+  const s = n + q * 2;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${s} ${s}" width="${px}" height="${px}" shape-rendering="crispEdges"><rect width="${s}" height="${s}" fill="#fff"/><path d="${d}" fill="#000"/></svg>`;
+}
+
+// ─── Student ID cards: photo, name, Matricule, class and a QR code (the QR holds the Matricule) ───
+const ID_CARD_CSS = `
+.idc-sheet { display:grid; grid-template-columns:repeat(2,85.6mm); gap:3mm 6mm; justify-content:center; }
+.idc-card { width:85.6mm; height:54mm; border:.3mm solid ${C.navy}; border-radius:3mm; overflow:hidden; background:#fff; display:flex; flex-direction:column; page-break-inside:avoid; break-inside:avoid; font-family:'Segoe UI',Arial,sans-serif; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+.idc-top { background:${C.navy}; color:#fff; height:11mm; display:flex; align-items:center; gap:2mm; padding:0 3mm; }
+.idc-top img { width:8mm; height:8mm; object-fit:contain; }
+.idc-sc { font-size:6.4pt; font-weight:900; letter-spacing:.2mm; line-height:1.15; }
+.idc-pl { font-size:5pt; opacity:.75; letter-spacing:.3mm; }
+.idc-mid { flex:1; display:flex; align-items:center; gap:2.5mm; padding:0 3mm; }
+.idc-ph { width:21mm; height:27mm; object-fit:cover; border:.3mm solid ${C.navy}; border-radius:1mm; flex-shrink:0; }
+.idc-none { display:flex; align-items:center; justify-content:center; font-size:20pt; font-weight:800; color:${C.navy}; background:#e5e7eb; }
+.idc-info { flex:1; min-width:0; }
+.idc-nm { font-size:8.2pt; font-weight:900; color:${C.navy}; line-height:1.15; margin-bottom:1.2mm; }
+.idc-ln { font-size:6.2pt; color:#374151; line-height:1.5; }
+.idc-qr svg { width:15mm; height:15mm; display:block; }
+.idc-bot { background:${C.gold}; color:#fff; height:5mm; display:flex; align-items:center; justify-content:center; font-size:5.4pt; font-weight:800; letter-spacing:.6mm; }
+`;
+function idCardHTML(st) {
+  const photo = st.photo_url
+    ? `<img class="idc-ph" src="${st.photo_url}" alt="">`
+    : `<div class="idc-ph idc-none">${escHtml((st.name || "?").trim().charAt(0).toUpperCase())}</div>`;
+  return `<div class="idc-card">
+    <div class="idc-top"><img src="${SCHOOL_LOGO}" alt=""><div><div class="idc-sc">${escHtml(SCHOOL.nameUpper)}</div><div class="idc-pl">${escHtml(SCHOOL.place)}</div></div></div>
+    <div class="idc-mid">${photo}
+      <div class="idc-info"><div class="idc-nm">${escHtml(st.name)}</div>
+        <div class="idc-ln"><b>Matricule:</b> ${escHtml(st.id)}</div>
+        <div class="idc-ln"><b>Class:</b> ${escHtml(classLabel(st))}</div>
+        <div class="idc-ln"><b>Year:</b> ${escHtml(ACTIVE_YEAR)}</div></div>
+      <div class="idc-qr">${qrSvg(st.id, 60)}</div></div>
+    <div class="idc-bot">STUDENT IDENTITY CARD</div></div>`;
+}
+
+function IdCardsPage({ ctx }) {
+  const { students, isOnline } = ctx;
+  const classOptions = FORMS.flatMap(f => SUBJECT_CFG.streamForms.includes(f) ? [f, f+" Arts", f+" Science"] : [f]);
+  const [cls, setCls] = useState(FORMS[0]);
+  const [one, setOne] = useState("");     // "" = every student in the class
+  const pool = students.filter(s => s.active && s.reg_status==="registered" && (FORMS.includes(cls) ? s.form===cls : classLabel(s)===cls)).sort((a,b) => a.name.localeCompare(b.name));
+  const list = one ? pool.filter(s => s.id===one) : pool;
+  const noPhoto = list.filter(s => !s.photo_url).length;
+  const box = { background:C.white, borderRadius:10, padding:12, marginBottom:11, boxShadow:"0 1px 3px rgba(0,0,0,0.06)" };
+  function print() {
+    if (!list.length) { alert("No students in this class."); return; }
+    domPrint("id-cards", `<style>${ID_CARD_CSS}</style><div class="idc-sheet">${list.map(idCardHTML).join("")}</div>`, "A4 portrait", "6mm");
+  }
+  return (
+    <div>
+      <div style={box}>
+        <div style={{fontWeight:800,color:C.navy,fontSize:14,marginBottom:8}}>🪪 Student ID cards</div>
+        <Fr label="Class"><select style={inp} value={cls} onChange={e=>{ setCls(e.target.value); setOne(""); }}>{classOptions.map(x=><option key={x}>{x}</option>)}</select></Fr>
+        <Fr label="Students"><select style={inp} value={one} onChange={e=>setOne(e.target.value)}><option value="">All {pool.length} students in {cls}</option>{pool.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></Fr>
+        {!isOnline && <div style={{fontSize:11,color:"#92400e",marginBottom:8}}>📡 Offline: photos are not on this phone, so cards show the first letter instead.</div>}
+        {noPhoto>0 && isOnline && <div style={{fontSize:11,color:C.red,marginBottom:8}}>{noPhoto} student(s) have no photo yet. Add it on their student record first.</div>}
+        <Btn onClick={print}>🖨 Print {list.length} ID card{list.length!==1?"s":""} (10 per A4 sheet)</Btn>
+        <div style={{fontSize:11,color:C.gray,marginTop:8}}>Print on thick paper, cut along the border and laminate. Any phone camera can read the QR code, and it shows the Matricule.</div>
+      </div>
+      {list[0] && <div style={box}>
+        <div style={{fontSize:11,color:C.gray,marginBottom:8}}>Preview of the first card:</div>
+        <style>{ID_CARD_CSS}</style>
+        <div dangerouslySetInnerHTML={{ __html: idCardHTML(list[0]) }}/>
+      </div>}
+    </div>
+  );
+}
+
+// ─── Timetable: the admin sets each class's week; teachers see their lessons; parents see their child's class ───
+const TT_DAYS = ["Mon","Tue","Wed","Thu","Fri"];
+const ttTeaching = () => SCHOOL.periods.filter(p => !p.isBreak);
+function ttHTML(label, grid) {
+  const rows = SCHOOL.periods.map(p => p.isBreak
+    ? `<tr><td colspan="${TT_DAYS.length+1}" style="background:#f3f4f6;text-align:center;font-size:9pt;color:#6b7280;padding:3px">${escHtml(p.label)} · ${escHtml(p.time)}</td></tr>`
+    : `<tr><td style="font-weight:700;font-size:9pt;white-space:nowrap">P${escHtml(p.label)}<br><span style="font-weight:400;color:#6b7280">${escHtml(p.time)}</span></td>${TT_DAYS.map(d => { const c = grid?.[d]?.[p.label]; return `<td>${c?.s ? `<b>${escHtml(c.s)}</b>${c.t ? `<br><span style="color:#6b7280">${escHtml(c.t)}</span>` : ""}` : ""}</td>`; }).join("")}</tr>`).join("");
+  return `<style>table.tt{border-collapse:collapse;width:100%}table.tt td,table.tt th{border:1px solid #9ca3af;padding:5px;font-size:10pt;vertical-align:top;text-align:center}table.tt th{background:${C.navy};color:#fff}</style>
+    <div style="text-align:center;margin-bottom:8px"><img src="${SCHOOL_LOGO}" alt="" style="width:14mm;height:14mm;object-fit:contain"><div style="font-size:14pt;font-weight:900">${escHtml(SCHOOL.nameUpper)}</div><div style="font-size:11pt;font-weight:700">TIMETABLE · ${escHtml(label)} · ${escHtml(ACTIVE_YEAR)}</div></div>
+    <table class="tt"><thead><tr><th></th>${TT_DAYS.map(d=>`<th>${d}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table>`;
+}
+function TimetableGrid({ grid }) {
+  const td = { border:`1px solid ${C.grayLight}`, padding:"5px 4px", fontSize:11, verticalAlign:"top", textAlign:"center" };
+  return (
+    <div style={{overflowX:"auto"}}>
+      <table style={{borderCollapse:"collapse",width:"100%",minWidth:520}}>
+        <thead><tr><th style={{...td,background:C.navy}}></th>{TT_DAYS.map(d => <th key={d} style={{...td,background:C.navy,color:C.white}}>{d}</th>)}</tr></thead>
+        <tbody>{SCHOOL.periods.map(p => p.isBreak
+          ? <tr key={p.label}><td colSpan={TT_DAYS.length+1} style={{...td,background:C.grayBg,color:C.gray,fontSize:10}}>{p.label} · {p.time}</td></tr>
+          : <tr key={p.label}><td style={{...td,fontWeight:700,whiteSpace:"nowrap"}}>P{p.label}<div style={{fontWeight:400,color:C.gray,fontSize:9}}>{p.time}</div></td>
+              {TT_DAYS.map(d => { const c = grid?.[d]?.[p.label]; return <td key={d} style={td}>{c?.s ? <><b style={{color:C.navy}}>{c.s}</b>{c.t && <div style={{color:C.gray,fontSize:10}}>{c.t}</div>}</> : ""}</td>; })}
+            </tr>)}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+function TimetablePage({ ctx }) {
+  const { settings, saveSetting, teachers, auth } = ctx;
+  const isAdmin = auth.role==="admin";
+  const savedStr = settings?.timetable || "";
+  const saved = useMemo(() => parseJSON(savedStr, {}) || {}, [savedStr]);
+  const [tt, setTt]     = useState(saved);
+  useEffect(() => { setTt(saved); }, [saved]);
+  const classOptions = FORMS.flatMap(f => SUBJECT_CFG.streamForms.includes(f) ? [f+" Arts", f+" Science"] : [f]);
+  const [cls, setCls]   = useState(classOptions[0]);
+  const [mode, setMode] = useState("view");          // view | edit | mine
+  const [day, setDay]   = useState("Mon");
+  const [busy, setBusy] = useState(false);
+  const grid  = tt[cls] || {};
+  const form  = cls.replace(/ (Arts|Science)$/, "");
+  const subjectList = SUBJECT_CFG.byClass[cls] || SUBJECTS_BY_FORM[form] || [];
+  const teacherNames = [...new Set((teachers||[]).map(t => t.name).filter(Boolean))].sort();
+  const dirty = JSON.stringify(tt) !== JSON.stringify(saved);
+  const box = { background:C.white, borderRadius:10, padding:12, marginBottom:11, boxShadow:"0 1px 3px rgba(0,0,0,0.06)" };
+  const chip = on => ({ padding:"5px 12px", borderRadius:12, border:`1px solid ${on?C.navy:C.grayLight}`, background:on?C.navy:C.white, color:on?C.white:C.gray, fontSize:12, cursor:"pointer" });
+
+  function setCell(d, p, patch) {
+    setTt(t => {
+      const g = { ...(t[cls] || {}) }, dd = { ...(g[d] || {}) }, cur = { ...(dd[p] || {}), ...patch };
+      if (!cur.s && !cur.t) delete dd[p]; else dd[p] = cur;
+      g[d] = dd;
+      return { ...t, [cls]: g };
+    });
+  }
+  async function save() {
+    setBusy(true);
+    try { await saveSetting("timetable", JSON.stringify(tt)); alert("Timetable saved."); }
+    catch(e) { alert("Could not save: " + (e.message||e)); }
+    setBusy(false);
+  }
+  const me = String(auth.user.name || "").trim().toLowerCase();
+  const mine = TT_DAYS.map(d => ({ d, rows: ttTeaching().flatMap(p => Object.keys(tt).filter(c => String(tt[c]?.[d]?.[p.label]?.t || "").trim().toLowerCase()===me).map(c => ({ p, c, s:tt[c][d][p.label].s }))) }));
+
+  return (
+    <div>
+      <div style={box}>
+        <div style={{fontWeight:800,color:C.navy,fontSize:14,marginBottom:8}}>🕒 Timetable</div>
+        <div style={{display:"flex",flexWrap:"wrap",gap:6,marginBottom:8}}>
+          <button type="button" style={chip(mode==="view")} onClick={()=>setMode("view")}>Class timetable</button>
+          <button type="button" style={chip(mode==="mine")} onClick={()=>setMode("mine")}>My lessons</button>
+          {isAdmin && <button type="button" style={chip(mode==="edit")} onClick={()=>setMode("edit")}>✏️ Edit</button>}
+        </div>
+        {mode!=="mine" && <select style={inp} value={cls} onChange={e=>setCls(e.target.value)}>{classOptions.map(x=><option key={x}>{x}</option>)}</select>}
+      </div>
+
+      {mode==="view" && (
+        <div style={box}>
+          <TimetableGrid grid={grid}/>
+          <div style={{marginTop:10}}><Btn outline onClick={()=>domPrint("timetable", ttHTML(cls, grid), "A4 landscape", "10mm")}>🖨 Print {cls} timetable</Btn></div>
+        </div>
+      )}
+
+      {mode==="mine" && (
+        <div style={box}>
+          {mine.every(x => !x.rows.length)
+            ? <div style={{fontSize:12,color:C.gray}}>No lessons found for you yet. Lessons appear here once the admin puts your name on a timetable.</div>
+            : mine.map(x => x.rows.length>0 && (
+              <div key={x.d} style={{padding:"7px 0",borderTop:`1px solid ${C.grayBg}`}}>
+                <div style={{fontWeight:800,color:C.navy,fontSize:13}}>{x.d}</div>
+                {x.rows.map((r,i) => <div key={i} style={{fontSize:12,color:C.gray,margin:"3px 0"}}><b style={{color:C.navy}}>P{r.p.label}</b> {r.p.time} · {r.c} · {r.s||"—"}</div>)}
+              </div>
+            ))}
+        </div>
+      )}
+
+      {mode==="edit" && isAdmin && (
+        <div>
+          <div style={{display:"flex",gap:6,marginBottom:10}}>{TT_DAYS.map(d => <button key={d} type="button" style={chip(day===d)} onClick={()=>setDay(d)}>{d}</button>)}</div>
+          <div style={box}>
+            <div style={{fontWeight:800,color:C.navy,fontSize:13,marginBottom:8}}>{cls} · {day}</div>
+            {SCHOOL.periods.map(p => p.isBreak
+              ? <div key={p.label} style={{fontSize:10,color:C.gray,background:C.grayBg,textAlign:"center",borderRadius:6,padding:"3px 0",margin:"4px 0"}}>{p.label} · {p.time}</div>
+              : (() => { const c = grid?.[day]?.[p.label] || {}; return (
+                <div key={p.label} style={{display:"flex",gap:6,alignItems:"center",margin:"6px 0"}}>
+                  <div style={{width:58,flexShrink:0,fontSize:11,fontWeight:700,color:C.navy}}>P{p.label}<div style={{fontWeight:400,color:C.gray,fontSize:9}}>{p.time}</div></div>
+                  <select style={{...inp,flex:1,minWidth:0}} value={c.s||""} onChange={e=>setCell(day, p.label, { s:e.target.value })}><option value="">— free —</option>{subjectList.map(x=><option key={x}>{x}</option>)}</select>
+                  <select style={{...inp,flex:1,minWidth:0}} value={c.t||""} onChange={e=>setCell(day, p.label, { t:e.target.value })}><option value="">Teacher</option>{teacherNames.map(x=><option key={x}>{x}</option>)}</select>
+                </div>); })())}
+          </div>
+          <div style={{position:"sticky",bottom:8}}><Btn onClick={save} disabled={busy||!dirty}>{busy ? "Saving…" : dirty ? "Save timetable" : "No changes to save"}</Btn></div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// Parent Portal tab: the timetable of the child's class
+function ParentTimetable({ matricule, pin }) {
+  const [d, setD] = useState(null);
+  const [err, setErr] = useState(false);
+  useEffect(() => {
+    (async () => {
+      try { const { data, error } = await supabase.rpc("portal_timetable", { p_matricule:matricule, p_pin:pin }); if (error || !data?.ok) throw new Error("x"); setD(data); }
+      catch { setErr(true); }
+    })();
+  }, []);
+  const box = { background:C.white, borderRadius:10, padding:12, marginBottom:11, boxShadow:"0 1px 3px rgba(0,0,0,0.06)" };
+  if (err) return <div style={box}><div style={{fontSize:13,color:C.red}}>The timetable is not available right now. Please try again later.</div></div>;
+  if (!d) return <div style={box}><div style={{fontSize:13,color:C.gray}}>Loading…</div></div>;
+  if (!d.grid) return <div style={box}><div style={{fontSize:13,color:C.gray}}>The timetable for your class has not been published yet.</div></div>;
+  return <div style={box}><div style={{fontWeight:800,color:C.navy,fontSize:13,marginBottom:8}}>🕒 Timetable · {d.class}</div><TimetableGrid grid={d.grid}/></div>;
 }
 
 // ─── GCE past questions: staff upload them, students download them from the Parent Portal ───
