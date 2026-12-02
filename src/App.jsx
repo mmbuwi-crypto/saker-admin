@@ -628,6 +628,7 @@ function ChristmasCheer() {
   const isDecember = localToday().slice(5, 7) === "12";
   const [snow, setSnow]   = useState(() => { try { return localStorage.getItem("sbcc_snow") !== "off"; } catch { return true; } });
   const [greet, setGreet] = useState(() => { try { return !sessionStorage.getItem("sbcc_xmas_greeted"); } catch { return true; } });
+  const [santa, setSanta] = useState(() => { try { return localStorage.getItem("sbcc_santa") !== "off"; } catch { return true; } });
   const canvasRef = useRef(null);
 
   useEffect(() => {
@@ -671,6 +672,7 @@ function ChristmasCheer() {
 
   if (!isDecember) return null;
   const colors = ["#ef4444", "#facc15", "#22c55e", "#3b82f6"];
+  const toggleSanta = () => setSanta(v => { const nv = !v; try { localStorage.setItem("sbcc_santa", nv ? "on" : "off"); } catch {} return nv; });
   const toggle = () => setSnow(v => { const nv = !v; try { localStorage.setItem("sbcc_snow", nv ? "on" : "off"); } catch {} return nv; });
   return (
     <>
@@ -681,16 +683,74 @@ function ChristmasCheer() {
         .xmas-lights span { width:7px; height:10px; border-radius:50% 50% 55% 55%; animation:xmasTwinkle 1.4s ease-in-out infinite alternate; }
         .xmas-greet { position:fixed; top:calc(env(safe-area-inset-top,0px) + 22px); left:50%; transform:translateX(-50%); max-width:92vw; z-index:9999; display:flex; gap:8px; align-items:center; padding:9px 14px; border-radius:22px; background:linear-gradient(90deg,#b91c1c,#15803d); color:#fff; font-size:12.5px; font-weight:700; text-align:center; box-shadow:0 4px 14px rgba(0,0,0,.25); animation:xmasGreet 7s ease forwards; }
         .xmas-greet button { border:none; background:transparent; color:#fff; font-size:14px; cursor:pointer; padding:0 2px; }
-        .xmas-toggle { position:fixed; left:8px; bottom:64px; z-index:9999; border:none; border-radius:14px; padding:4px 9px; font-size:10px; font-weight:700; background:rgba(13,35,64,.72); color:#fff; cursor:pointer; opacity:.8; }
-        @media (prefers-reduced-motion: reduce) { .xmas-lights span { animation:none; } }
-        @media print { .xmas-lights, .xmas-greet, .xmas-toggle, canvas[data-xmas] { display:none !important; } }
+        .xmas-toggles { position:fixed; left:8px; bottom:64px; z-index:9999; display:flex; flex-direction:column; align-items:flex-start; gap:4px; }
+        .xmas-toggle { border:none; border-radius:14px; padding:4px 9px; font-size:10px; font-weight:700; background:rgba(13,35,64,.72); color:#fff; cursor:pointer; opacity:.8; }
+        .xmas-santa { position:fixed; right:6px; bottom:56px; width:84px; z-index:9998; pointer-events:none; }
+        .xmas-santa svg { display:block; width:100%; height:auto; overflow:visible; }
+        .xmas-santa .sd-sway   { transform-origin:50px 138px; animation:sdSway 1.2s ease-in-out infinite alternate; }
+        .xmas-santa .sd-bounce { animation:sdBounce .6s ease-in-out infinite alternate; }
+        .xmas-santa .sd-armL   { transform-origin:27px 60px; animation:sdArmL .6s ease-in-out infinite alternate; }
+        .xmas-santa .sd-armR   { transform-origin:73px 60px; animation:sdArmR .6s ease-in-out infinite alternate; }
+        .xmas-santa .sd-legL   { transform-origin:42px 94px; animation:sdLegL .6s ease-in-out infinite alternate; }
+        .xmas-santa .sd-legR   { transform-origin:58px 94px; animation:sdLegR .6s ease-in-out infinite alternate; }
+        .xmas-santa .sd-head   { transform-origin:50px 54px; animation:sdHead 1.2s ease-in-out infinite alternate; }
+        .xmas-santa .sd-pom    { transform-origin:61px 13px; animation:sdPom .6s ease-in-out infinite alternate; }
+        .xmas-santa .sd-bubble { position:absolute; right:58px; top:-24px; white-space:nowrap; background:#fff; color:#b91c1c; font-size:11px; font-weight:800; padding:4px 9px; border-radius:12px; box-shadow:0 2px 8px rgba(0,0,0,.2); opacity:0; animation:sdBubble 9s ease-in-out infinite; }
+        .xmas-santa .sd-note   { position:absolute; font-size:16px; color:#15803d; opacity:0; animation:sdNote 3s ease-in infinite; }
+        @keyframes sdSway   { from { transform:rotate(-5deg); } to { transform:rotate(5deg); } }
+        @keyframes sdBounce { from { transform:translateY(0); } to { transform:translateY(-6px); } }
+        @keyframes sdArmL   { from { transform:rotate(25deg); } to { transform:rotate(150deg); } }
+        @keyframes sdArmR   { from { transform:rotate(-150deg); } to { transform:rotate(-25deg); } }
+        @keyframes sdLegL   { from { transform:rotate(0deg); } to { transform:rotate(-16deg); } }
+        @keyframes sdLegR   { from { transform:rotate(16deg); } to { transform:rotate(0deg); } }
+        @keyframes sdHead   { from { transform:rotate(-5deg); } to { transform:rotate(5deg); } }
+        @keyframes sdPom    { from { transform:rotate(-18deg); } to { transform:rotate(18deg); } }
+        @keyframes sdBubble { 0%, 6% { opacity:0; transform:scale(.8); } 10%, 36% { opacity:1; transform:scale(1); } 42%, 100% { opacity:0; transform:scale(.9); } }
+        @keyframes sdNote   { 0% { opacity:0; transform:translateY(0) rotate(0); } 20% { opacity:1; } 100% { opacity:0; transform:translateY(-46px) rotate(20deg); } }
+        @media (prefers-reduced-motion: reduce) { .xmas-lights span, .xmas-santa * { animation:none !important; } .xmas-santa .sd-bubble, .xmas-santa .sd-note { display:none; } }
+        @media print { .xmas-lights, .xmas-greet, .xmas-toggles, .xmas-santa, canvas[data-xmas] { display:none !important; } }
       `}</style>
       <div className="xmas-lights" aria-hidden="true">
         {Array.from({ length:16 }, (_, i) => <span key={i} style={{ background:colors[i%4], boxShadow:`0 0 8px 2px ${colors[i%4]}88`, animationDelay:`${(i*0.23)%1.4}s` }}/>)}
       </div>
       {snow && <canvas ref={canvasRef} data-xmas="1" aria-hidden="true" style={{ position:"fixed", inset:0, zIndex:9998, pointerEvents:"none" }}/>}
       {greet && <div className="xmas-greet" role="status">🎄 Merry Christmas and a Happy New Year from SBCC Bawe! 🎅<button type="button" aria-label="Close" onClick={()=>setGreet(false)}>✕</button></div>}
-      <button type="button" className="xmas-toggle" onClick={toggle}>{snow ? "❄️ Snow: on" : "❄️ Snow: off"}</button>
+      {santa && (
+        <div className="xmas-santa" aria-hidden="true">
+          <div className="sd-bubble">Ho ho ho! 🎶</div>
+          <span className="sd-note" style={{left:2, top:20, animationDelay:"0s"}}>♪</span>
+          <span className="sd-note" style={{left:62, top:6, animationDelay:"1.4s"}}>♫</span>
+          <svg viewBox="0 0 100 146" xmlns="http://www.w3.org/2000/svg">
+            <g className="sd-sway"><g className="sd-bounce">
+              <g className="sd-legL"><rect x="34" y="92" width="14" height="36" rx="5" fill="#b91c1c"/><path d="M31 124h14a3.5 3.5 0 0 1 0 13H28a3.5 3.5 0 0 1 3-13z" fill="#1f2937"/></g>
+              <g className="sd-legR"><rect x="52" y="92" width="14" height="36" rx="5" fill="#b91c1c"/><path d="M55 124h14a3.5 3.5 0 0 1 3 13H56a3.5 3.5 0 0 1-1-13z" fill="#1f2937"/></g>
+              <rect x="26" y="52" width="48" height="50" rx="15" fill="#dc2626"/>
+              <rect x="26" y="92" width="48" height="9" rx="4.5" fill="#fff"/>
+              <rect x="47" y="54" width="6" height="40" fill="#fff"/>
+              <rect x="26" y="75" width="48" height="8" fill="#1f2937"/>
+              <rect x="44" y="73" width="12" height="12" rx="2.5" fill="#facc15"/>
+              <rect x="47.5" y="76.5" width="5" height="5" rx="1" fill="#1f2937"/>
+              <g className="sd-armL"><rect x="19" y="57" width="13" height="30" rx="6.5" fill="#dc2626"/><rect x="18" y="82" width="15" height="7" rx="3.5" fill="#fff"/><circle cx="25.5" cy="93" r="5.5" fill="#ffd9b3"/></g>
+              <g className="sd-armR"><rect x="68" y="57" width="13" height="30" rx="6.5" fill="#dc2626"/><rect x="67" y="82" width="15" height="7" rx="3.5" fill="#fff"/><circle cx="74.5" cy="93" r="5.5" fill="#ffd9b3"/></g>
+              <g className="sd-head">
+                <circle cx="50" cy="40" r="15" fill="#ffd9b3"/>
+                <path d="M34 40 Q33 66 50 68 Q67 66 66 40 Q58 50 50 48 Q42 50 34 40Z" fill="#fff"/>
+                <ellipse cx="43.5" cy="46" rx="7" ry="3.6" fill="#fff"/><ellipse cx="56.5" cy="46" rx="7" ry="3.6" fill="#fff"/>
+                <circle cx="50" cy="42" r="3.2" fill="#f59e8b"/>
+                <circle cx="44" cy="36" r="1.8" fill="#1f2937"/><circle cx="56" cy="36" r="1.8" fill="#1f2937"/>
+                <circle cx="39.5" cy="41" r="2.6" fill="#fda4af" opacity=".7"/><circle cx="60.5" cy="41" r="2.6" fill="#fda4af" opacity=".7"/>
+                <path d="M33 27 C36 8 52 0 64 10 C60 14 62 22 67 27 Z" fill="#dc2626"/>
+                <rect x="30" y="23" width="40" height="10" rx="5" fill="#fff"/>
+                <g className="sd-pom"><circle cx="64" cy="9" r="5.5" fill="#fff"/></g>
+              </g>
+            </g></g>
+          </svg>
+        </div>
+      )}
+      <div className="xmas-toggles">
+        <button type="button" className="xmas-toggle" onClick={toggle}>{snow ? "❄️ Snow: on" : "❄️ Snow: off"}</button>
+        <button type="button" className="xmas-toggle" onClick={toggleSanta}>{santa ? "🎅 Santa: on" : "🎅 Santa: off"}</button>
+      </div>
     </>
   );
 }
