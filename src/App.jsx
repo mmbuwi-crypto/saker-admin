@@ -622,7 +622,85 @@ const PhotoBox = ({ photo, size=[64,78] }) => photo
 // ══════════════════════════════════════════════════════════════════════════════
 //  MAIN APP
 // ══════════════════════════════════════════════════════════════════════════════
+// ─── Christmas cheer: snow, twinkling lights and a greeting, shown automatically every December ───
+// Does nothing outside December. Tap "Snow" to switch the snow off (remembered on that phone). Hidden when printing.
+function ChristmasCheer() {
+  const isDecember = localToday().slice(5, 7) === "12";
+  const [snow, setSnow]   = useState(() => { try { return localStorage.getItem("sbcc_snow") !== "off"; } catch { return true; } });
+  const [greet, setGreet] = useState(() => { try { return !sessionStorage.getItem("sbcc_xmas_greeted"); } catch { return true; } });
+  const canvasRef = useRef(null);
+
+  useEffect(() => {
+    if (!isDecember || !greet) return;
+    try { sessionStorage.setItem("sbcc_xmas_greeted", "1"); } catch {}
+    const t = setTimeout(() => setGreet(false), 7000);
+    return () => clearTimeout(t);
+  }, []);
+
+  useEffect(() => {
+    if (!isDecember || !snow) return;
+    if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;   // respect phones set to reduce motion
+    const c = canvasRef.current;
+    if (!c) return;
+    const g = c.getContext("2d");
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    let w = 0, h = 0, raf = 0, last = 0;
+    const flakes = [];
+    const resize = () => { w = window.innerWidth; h = window.innerHeight; c.width = w*dpr; c.height = h*dpr; c.style.width = w+"px"; c.style.height = h+"px"; g.setTransform(dpr, 0, 0, dpr, 0, 0); };
+    resize();
+    window.addEventListener("resize", resize);
+    const n = w < 600 ? 35 : 70;                         // fewer flakes on phones to save battery
+    for (let i = 0; i < n; i++) flakes.push({ x:Math.random()*w, y:Math.random()*h, r:1.2+Math.random()*2.6, s:0.4+Math.random()*1.1, d:Math.random()*Math.PI*2 });
+    const tick = t => {
+      raf = requestAnimationFrame(tick);
+      if (document.hidden || t - last < 33) return;      // about 30 frames a second is plenty
+      last = t;
+      g.clearRect(0, 0, w, h);
+      g.fillStyle = "rgba(125,185,255,0.9)";             // light blue so it also shows on white pages
+      g.beginPath();
+      for (const f of flakes) {
+        f.d += 0.01; f.y += f.s; f.x += Math.sin(f.d)*0.4;
+        if (f.y > h+5) { f.y = -5; f.x = Math.random()*w; }
+        g.moveTo(f.x + f.r, f.y); g.arc(f.x, f.y, f.r, 0, Math.PI*2);
+      }
+      g.fill();
+    };
+    raf = requestAnimationFrame(tick);
+    return () => { cancelAnimationFrame(raf); window.removeEventListener("resize", resize); };
+  }, [isDecember, snow]);
+
+  if (!isDecember) return null;
+  const colors = ["#ef4444", "#facc15", "#22c55e", "#3b82f6"];
+  const toggle = () => setSnow(v => { const nv = !v; try { localStorage.setItem("sbcc_snow", nv ? "on" : "off"); } catch {} return nv; });
+  return (
+    <>
+      <style>{`
+        @keyframes xmasTwinkle { 0% { opacity:.35; transform:scale(.85); } 100% { opacity:1; transform:scale(1.1); } }
+        @keyframes xmasGreet { 0% { opacity:0; transform:translate(-50%,-14px); } 8% { opacity:1; transform:translate(-50%,0); } 90% { opacity:1; } 100% { opacity:0; } }
+        .xmas-lights { position:fixed; top:env(safe-area-inset-top,0px); left:0; right:0; height:14px; display:flex; justify-content:space-around; align-items:flex-start; z-index:9999; pointer-events:none; }
+        .xmas-lights span { width:7px; height:10px; border-radius:50% 50% 55% 55%; animation:xmasTwinkle 1.4s ease-in-out infinite alternate; }
+        .xmas-greet { position:fixed; top:calc(env(safe-area-inset-top,0px) + 22px); left:50%; transform:translateX(-50%); max-width:92vw; z-index:9999; display:flex; gap:8px; align-items:center; padding:9px 14px; border-radius:22px; background:linear-gradient(90deg,#b91c1c,#15803d); color:#fff; font-size:12.5px; font-weight:700; text-align:center; box-shadow:0 4px 14px rgba(0,0,0,.25); animation:xmasGreet 7s ease forwards; }
+        .xmas-greet button { border:none; background:transparent; color:#fff; font-size:14px; cursor:pointer; padding:0 2px; }
+        .xmas-toggle { position:fixed; left:8px; bottom:64px; z-index:9999; border:none; border-radius:14px; padding:4px 9px; font-size:10px; font-weight:700; background:rgba(13,35,64,.72); color:#fff; cursor:pointer; opacity:.8; }
+        @media (prefers-reduced-motion: reduce) { .xmas-lights span { animation:none; } }
+        @media print { .xmas-lights, .xmas-greet, .xmas-toggle, canvas[data-xmas] { display:none !important; } }
+      `}</style>
+      <div className="xmas-lights" aria-hidden="true">
+        {Array.from({ length:16 }, (_, i) => <span key={i} style={{ background:colors[i%4], boxShadow:`0 0 8px 2px ${colors[i%4]}88`, animationDelay:`${(i*0.23)%1.4}s` }}/>)}
+      </div>
+      {snow && <canvas ref={canvasRef} data-xmas="1" aria-hidden="true" style={{ position:"fixed", inset:0, zIndex:9998, pointerEvents:"none" }}/>}
+      {greet && <div className="xmas-greet" role="status">🎄 Merry Christmas and a Happy New Year from SBCC Bawe! 🎅<button type="button" aria-label="Close" onClick={()=>setGreet(false)}>✕</button></div>}
+      <button type="button" className="xmas-toggle" onClick={toggle}>{snow ? "❄️ Snow: on" : "❄️ Snow: off"}</button>
+    </>
+  );
+}
+
+// The whole app, with the December decorations on top
 export default function App() {
+  return <><AppMain/><ChristmasCheer/></>;
+}
+
+function AppMain() {
   const [portalMode, setPortalMode] = useState(() => { try { return !!sessionStorage.getItem(MF_RETURN_KEY); } catch { return false; } }); // true = showing the public Parent Portal instead of staff login
   const [session,    setSession]    = useState(undefined); // undefined=loading
   const [userRole,   setUserRole]   = useState(null);
