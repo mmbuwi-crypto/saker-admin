@@ -589,6 +589,14 @@ function ZilbaseSalesPage({ onBack }) {
   const h2 = { fontSize:26, lineHeight:1.15, margin:"0 0 8px", color:ink };
   const sec = { padding:"36px 0", borderTop:`1px solid ${line}` };
   useEffect(() => { window.scrollTo(0,0); }, []);
+  // The link to this page, for sharing with other schools (works even when the portal runs as a home-screen app with no address bar)
+  const shareUrl = window.location.origin + window.location.pathname + ZB_HASH;
+  const [copied, setCopied] = useState(false);
+  const shareLink = async () => {
+    if (navigator.share) { try { await navigator.share({ title:"Zilbase SM-S", text:"Zilbase SM-S: school management for Cameroonian schools. See it here:", url:shareUrl }); return; } catch (e) { if (e?.name==="AbortError") return; } }
+    try { await navigator.clipboard.writeText(shareUrl); setCopied(true); setTimeout(()=>setCopied(false), 2500); }
+    catch { window.prompt("Copy this link:", shareUrl); }
+  };
   return (
     <div style={{minHeight:"100vh",background:"#fff",color:ink,fontFamily:"'Segoe UI',system-ui,sans-serif"}}>
       <div style={{position:"sticky",top:0,zIndex:5,background:"#fff",borderBottom:`1px solid ${line}`}}>
@@ -631,6 +639,11 @@ function ZilbaseSalesPage({ onBack }) {
           <h2 style={h2}>See it working at your school</h2>
           <p style={{color:muted,margin:"0 0 20px"}}>We'll walk you through it on WhatsApp or in person.</p>
           <a href={ZB_WHATSAPP} target="_blank" rel="noopener noreferrer" style={btn}>Book a demo</a>
+        </div>
+        <div style={{border:`1px solid ${line}`,borderRadius:12,padding:16,marginBottom:28}}>
+          <div style={{fontWeight:800,marginBottom:4}}>Share this page</div>
+          <div style={{fontSize:13,color:muted,marginBottom:10,wordBreak:"break-all",userSelect:"all"}}>{shareUrl}</div>
+          <button onClick={shareLink} style={{...btn,border:"none",cursor:"pointer",background:ink,fontSize:14,padding:"10px 16px"}}>{copied ? "✓ Link copied" : "Share or copy link"}</button>
         </div>
       </div>
       <div style={{borderTop:`1px solid ${line}`,padding:"18px",textAlign:"center",color:muted,fontSize:13}}>© {new Date().getFullYear()} Zilbase · Zilbase SM-S is a Zilbase project</div>
