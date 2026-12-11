@@ -22,7 +22,7 @@ const ALL_SUBJECTS = [
   "English language","French/ Français","Mathematics","Health science",
   "Home management","Citizenship","Food and Nutrition","Chemistry",
   "History","Economics","Geography","Biology","Human Biology","Physics",
-  "Literature in English","Computer Studies","Religious Studies",
+  "Literature in English","Computer Science","Religious Studies",
   "Commerce","Accounts","Hygiene","Sport/Physical education","Manual Labour"
 ];
 const SUBJECTS_BY_FORM = {
@@ -102,16 +102,19 @@ const f5ParentSubmitted = settings => parseJSON(settings?.f5_parent_submitted, {
 // Form 5 mocks are written in papers. Each paper is stored as its own marks row ("Pre Mock P1" …);
 // the combined score out of 20 is stored in the normal "Pre Mock" row so ranking, locks and progress keep working.
 //   Every subject:    P1 MCQ /50 = 40%,  P2 Structural /100 = 60%
-//   Computer Studies: P1 MCQ /50 = 30%,  P2 Structural /100 = 40%,  P3 Practical /100 = 30%   (change max here if P3 is out of something else)
+//   Computer Science: P1 MCQ /50 = 30%,  P2 Structural /100 = 40%,  P3 Practical /100 = 30%   (change max here if P3 is out of something else)
+//                     If Paper 3 is not set (left blank) it counts like every other subject: P1 = 40%, P2 = 60%
 const F5_PAPERS_STD  = [ {k:"P1",max:50,w:40}, {k:"P2",max:100,w:60} ];
 const F5_PAPERS_COMP = [ {k:"P1",max:50,w:30}, {k:"P2",max:100,w:40}, {k:"P3",max:100,w:30} ];
 const isComputerSub  = sub => /^computer/i.test(sub||"");
 const f5PapersFor    = sub => isComputerSub(sub) ? F5_PAPERS_COMP : F5_PAPERS_STD;
 const isPaperSeq     = q => /^(Pre Mock|Regional Mock) P[123]$/.test(q||"");
-const f5PaperNote    = sub => f5PapersFor(sub).map(p => `Paper ${p.k.slice(1)} /${p.max} (${p.w}%)`).join(" + ");
+const f5PaperNote    = sub => f5PapersFor(sub).map(p => `Paper ${p.k.slice(1)} /${p.max} (${p.w}%)`).join(" + ") + (isComputerSub(sub) ? " · if Paper 3 is left blank: Paper 1 (40%) + Paper 2 (60%)" : "");
 function f5Combine(sub, vals) { // → score out of 20, or null until every paper is in
-  let t = 0;
-  for (const p of f5PapersFor(sub)) {
+  let t = 0, papers = f5PapersFor(sub);
+  const p3 = vals?.P3;
+  if (isComputerSub(sub) && (p3===""||p3===null||p3===undefined)) papers = F5_PAPERS_STD; // Paper 3 not set → 40 / 60
+  for (const p of papers) {
     const x = vals?.[p.k];
     if (x===""||x===null||x===undefined||!Number.isFinite(Number(x))) return null;
     t += Number(x)/p.max*p.w;
@@ -148,7 +151,7 @@ const MOMO_MERCHANT_NUMBER = "PASTE_YOUR_MOMO_NUMBER_HERE"; // e.g. "677123456" 
 const DEFAULT_COEFF = {
   "English language":4,"French/ Français":4,"Mathematics":4,
   "Biology":3,"Human Biology":3,"Chemistry":3,"Physics":3,
-  "History":2,"Geography":2,"Computer Studies":2,
+  "History":2,"Geography":2,"Computer Science":2,
   "Religious Studies":1,"Sport/Physical education":1,"Hygiene":1,
   "Economics":3,"Commerce":3,"Accounts":3,"Literature in English":3,
   "Health science":2,"Home management":2,"Citizenship":1,
@@ -923,22 +926,28 @@ function AppMain() {
         { data: fe }, { data: nt }, { data: at }, { data: cal },
         { data: cm, error: cmErr }, { data: cd, error: cdErr }
       ] = await Promise.all([
-        supabase.from("students").select("*").order("form").order("name"),
-        supabase.from("teachers").select("*").order("name"),
-        supabase.from("marks").select("*"),
-        supabase.from("fees").select("*"),
+        pageAll("students", ["id"]),
+        pageAll("teachers", ["id"]),
+        pageAll("marks", ["student_id","subject","seq","acad_year"]),
+        pageAll("fees", ["student_id"]),
         supabase.from("notices").select("*").order("posted_date", { ascending: false }),
-        supabase.from("attendance").select("*"),
+        pageAll("attendance", ["student_id","date"]),
         supabase.from("calendar_events").select("*").order("event_date"),
         supabase.from("council_meetings").select("*").order("meeting_date", { ascending: false }),
         supabase.from("council_decisions").select("*"),
       ]);
       if (stErr) throw stErr;
-      setStudents(st || []);
-      setTeachers(tc || []);
+      // Computer Science is now Computer Science: data saved under the old name keeps showing until the SQL rename is run
+      const OLD_CS = "Computer Studies", NEW_CS = "Computer Science";
+      const mkFixed = (mk||[]).map(m => m.subject===OLD_CS ? { ...m, subject:NEW_CS } : m);
+      const tcFixed = (tc||[]).map(t => JSON.stringify(t).includes(OLD_CS) ? JSON.parse(JSON.stringify(t).replaceAll(OLD_CS, NEW_CS)) : t)
+        .sort((a,b) => (a.name||"").localeCompare(b.name||""));
+      const stSorted = (st||[]).slice().sort((a,b) => (a.form||"").localeCompare(b.form||"") || (a.name||"").localeCompare(b.name||""));
+      setStudents(stSorted);
+      setTeachers(tcFixed);
       // Build marks map: "studentId-subject-seq-year" → record
       const mm = {};
-      (mk||[]).forEach(m => { mm[`${m.student_id}-${m.subject}-${m.seq}-${m.acad_year}`] = m; });
+      mkFixed.forEach(m => { mm[`${m.student_id}-${m.subject}-${m.seq}-${m.acad_year}`] = m; });
       setMarksMap(overlayQueuedMarks(mm)); // marks still waiting to upload stay visible
       // Build fees map: studentId → {paid, total}
       const fm = {};
@@ -961,7 +970,7 @@ function AppMain() {
         supabase.from("class_remarks").select("*"),
       ]);
       setRemarksMap(Object.fromEntries((rm||[]).map(r => [`${r.student_id}|${r.acad_year}|${r.term}`, r])));
-      const settingsObj = Object.fromEntries((ss||[]).map(r => [r.key, r.value]));
+      const settingsObj = Object.fromEntries((ss||[]).map(r => [r.key, typeof r.value==="string" && r.value.includes("Computer Science") ? r.value.replaceAll("Computer Science","Computer Science") : r.value]));
       if (ACAD_YEARS.includes(settingsObj.current_year)) ACTIVE_YEAR = settingsObj.current_year;
       if (/^\d{4}-\d{2}-\d{2}$/.test(settingsObj.late_cutoff||"")) LATE_CUTOFF = settingsObj.late_cutoff;
       applySubjectConfig(settingsObj.subject_config);
@@ -970,7 +979,7 @@ function AppMain() {
       setMarkUnlocks(ul || []);
       setDbError(null);
       loadedOnce.current = true;
-      writeSnapshot(sessionRef.current?.user?.id, { students:(st||[]).map(({ photo_url, ...r }) => r), teachers:tc||[], marks:mk||[], fees:fe||[], settings:settingsObj, deadlines:dl||[], unlocks:ul||[] });
+      writeSnapshot(sessionRef.current?.user?.id, { students:stSorted.map(({ photo_url, ...r }) => r), teachers:tcFixed, marks:mkFixed, fees:fe||[], settings:settingsObj, deadlines:dl||[], unlocks:ul||[] });
     } catch(e) {
       const snap = await readSnapshot(sessionRef.current?.user?.id);
       if (snap && /fetch|network|load failed/i.test(e?.message||"")) {
@@ -989,16 +998,19 @@ function AppMain() {
   // ── Real-time subscriptions ─────────────────────────────────────────────────
   useEffect(() => {
     if (!session || session.offline) return;
+    // Saving a class of marks fires one change event per row: reload once, shortly after the last one
+    let timer;
+    const reload = () => { clearTimeout(timer); timer = setTimeout(() => loadAll(), 1500); };
     const sub = supabase.channel("db-changes")
-      .on("postgres_changes", { event:"*", schema:"public", table:"students" }, () => loadAll())
-      .on("postgres_changes", { event:"*", schema:"public", table:"marks"    }, () => loadAll())
-      .on("postgres_changes", { event:"*", schema:"public", table:"fees"     }, () => loadAll())
-      .on("postgres_changes", { event:"*", schema:"public", table:"notices"  }, () => loadAll())
-      .on("postgres_changes", { event:"*", schema:"public", table:"attendance" }, () => loadAll())
-      .on("postgres_changes", { event:"*", schema:"public", table:"calendar_events" }, () => loadAll())
-      .on("postgres_changes", { event:"*", schema:"public", table:"teachers" }, () => loadAll())
+      .on("postgres_changes", { event:"*", schema:"public", table:"students" }, reload)
+      .on("postgres_changes", { event:"*", schema:"public", table:"marks"    }, reload)
+      .on("postgres_changes", { event:"*", schema:"public", table:"fees"     }, reload)
+      .on("postgres_changes", { event:"*", schema:"public", table:"notices"  }, reload)
+      .on("postgres_changes", { event:"*", schema:"public", table:"attendance" }, reload)
+      .on("postgres_changes", { event:"*", schema:"public", table:"calendar_events" }, reload)
+      .on("postgres_changes", { event:"*", schema:"public", table:"teachers" }, reload)
       .subscribe();
-    return () => supabase.removeChannel(sub);
+    return () => { clearTimeout(timer); supabase.removeChannel(sub); };
   }, [session?.user?.id, session?.offline]);
 
   // ── Auth actions ───────────────────────────────────────────────────────────
@@ -2309,6 +2321,13 @@ async function fetchAllRows(table, orderCols) {
     if (data.length < size) break;
   }
   return out;
+}
+
+// Supabase returns at most 1000 rows per request, so big tables are read page by page.
+// (A plain select("*") silently dropped every mark after the first 1000, so new marks were saved but never reached the reports.)
+async function pageAll(table, orderCols) {
+  try { return { data: await fetchAllRows(table, orderCols), error: null }; }
+  catch (error) { return { data: null, error }; }
 }
 
 async function exportBackup(canFees) {
@@ -5395,7 +5414,7 @@ function reportCardParts(student, env, sel, conduct) {
     const findRow = sub => modeRows.find(x=>
       x.sub===sub ||
       (sub==="French/ Français"&&x.sub==="French") ||
-      (sub==="Computer Studies"&&x.sub==="Computer Science") ||
+      (sub==="Computer Science"&&x.sub==="Computer Studies") ||
       (sub==="Sport/Physical education"&&x.sub==="Physical Education") ||
       (sub==="Literature in English"&&x.sub==="Literature")
     );
@@ -5581,7 +5600,7 @@ function reportCardParts(student, env, sel, conduct) {
   </tr></table>
 
   <div style="font-size:6.5pt;color:#444;text-align:center;line-height:1.4">
-    ${f5 ? (isGce ? "GCE grades: A, B, C = Pass · D, E, U = Fail" : (()=>{ const k=f5Scale(settings); return "Papers: P1 MCQ /50 (40%) + P2 Structural /100 (60%) · Computer Studies: P1 30% + P2 40% + P3 Practical 30% · Total /20 · Grading: A "+k.A+"–20 · B "+k.B+"–"+k.A+" · C "+k.C+"–"+k.B+" · D "+k.D+"–"+k.C+" · E "+k.E+"–"+k.D+" · U below "+k.E+" · A, B, C = Pass"; })())
+    ${f5 ? (isGce ? "GCE grades: A, B, C = Pass · D, E, U = Fail" : (()=>{ const k=f5Scale(settings); return "Papers: P1 MCQ /50 (40%) + P2 Structural /100 (60%) · Computer Science: P1 30% + P2 40% + P3 Practical 30% (P1 40% + P2 60% when P3 is not set) · Total /20 · Grading: A "+k.A+"–20 · B "+k.B+"–"+k.A+" · C "+k.C+"–"+k.B+" · D "+k.D+"–"+k.C+" · E "+k.E+"–"+k.D+" · U below "+k.E+" · A, B, C = Pass"; })())
     : "Grading (out of 20): A Excellent 17–20 · B+ Very Good 15–16.9 · B Good 13–14.9 · C+ Fairly Good 11–12.9 · C Average 10–10.9 · D Pass 9–9.9 · F Fail below 9"}
   </div>
   <div style="margin-top:auto;font-size:7pt;color:#888;text-align:center;border-top:1px dashed #ccc;padding-top:1.2mm">
