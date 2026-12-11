@@ -563,6 +563,32 @@ function printPaymentSlip(sub, student) {
   domPrint("sbc-payment-slip", html, "A5 portrait", "7mm");
 }
 
+// ─── Zilbase branding ─────────────────────────────────────────────────────────
+// Zilbase built this system (Zilbase SM-S). The mark is for the SCREEN only: never add it to report cards,
+// receipts, ID cards, timetables, certificates or any other printed school document. It is also hidden when printing.
+const ZB = { orange:"#FF5D00", ink:"#191C21" };
+function ZilbaseLogo({ height=18, onDark=false }) {
+  const ink = onDark ? "#FFFFFF" : ZB.ink;
+  return (
+    <svg className="zb-brand" viewBox="85 95 525 115" width={height*525/115} height={height} style={{display:"block",flexShrink:0}} role="img" aria-label="Zilbase">
+      <rect x="90" y="165" width="20" height="40" fill={ZB.orange}/>
+      <rect x="133" y="135" width="20" height="70" fill={ink}/>
+      <rect x="175" y="102" width="20" height="103" fill={ZB.orange}/>
+      <text x="240" y="190" textLength="338" lengthAdjust="spacingAndGlyphs" fontFamily="Inter,'Segoe UI',Arial,sans-serif" fontWeight="800" fontSize="96" fill={ink}>Zilbase</text>
+      <circle cx="594" cy="182" r="9" fill={ZB.orange}/>
+    </svg>
+  );
+}
+function PoweredByZilbase({ onDark=false, size=15, style }) {
+  return (
+    <div className="zb-brand" style={{display:"flex",alignItems:"center",justifyContent:"center",gap:6,...style}}>
+      <style>{"@media print{.zb-brand{display:none!important}}"}</style>
+      <span style={{fontSize:10,color:onDark?"rgba(255,255,255,0.55)":C.gray}}>Powered by</span>
+      <ZilbaseLogo height={size} onDark={onDark}/>
+    </div>
+  );
+}
+
 // ─── Nav ──────────────────────────────────────────────────────────────────────
 const navItems = [
   { key:"dashboard",    label:"Dashboard",    icon:"📊", roles:["admin","teacher"] },
@@ -1492,6 +1518,7 @@ function AppMain() {
           <div>
             <div style={{color:C.white,fontWeight:800,fontSize:13,lineHeight:1.2}}>{SCHOOL.name}</div>
             <div style={{color:C.goldLight,fontSize:9,letterSpacing:1}}>{SCHOOL.place}</div>
+            <PoweredByZilbase onDark size={10} style={{justifyContent:"flex-start",marginTop:3}}/>
           </div>
         </div>
         <div style={{display:"flex",alignItems:"center",gap:8}}>
@@ -1564,6 +1591,7 @@ function AppMain() {
               ))}
             </nav>
             <div style={{padding:14,borderTop:"1px solid rgba(255,255,255,0.08)"}}>
+              <PoweredByZilbase onDark size={14} style={{marginBottom:10}}/>
               <button onClick={doLogout} style={{width:"100%",padding:"9px",background:"rgba(255,255,255,0.08)",border:"1px solid rgba(255,255,255,0.15)",borderRadius:8,color:"rgba(255,255,255,0.8)",fontSize:13,cursor:"pointer",fontWeight:600}}>Sign Out</button>
             </div>
           </div>
@@ -1729,6 +1757,7 @@ function LoginScreen({ onLogin, onRequestReset, onOpenPortal }) {
         <button onClick={onOpenPortal} style={{width:"100%",marginTop:14,padding:"11px",background:"rgba(255,255,255,0.1)",border:"1px solid rgba(255,255,255,0.2)",borderRadius:10,color:C.white,fontSize:13,fontWeight:700,cursor:"pointer"}}>
           👨‍👩‍👧 Parent? Check Your Child's Records →
         </button>
+        <PoweredByZilbase onDark style={{marginTop:16}}/>
       </div>
     </div>
   );
@@ -1871,6 +1900,7 @@ function ParentPortal({ onBack }) {
           <p style={{textAlign:"center",fontSize:10,color:C.gray,marginTop:14,marginBottom:0}}>The Matricule and PIN were printed on your child's registration receipt. Contact the school office if you've lost them.</p>
         </div>
         <button onClick={onBack} style={{width:"100%",marginTop:14,padding:"9px",background:"transparent",border:"none",color:"rgba(255,255,255,0.6)",fontSize:12,cursor:"pointer"}}>← Staff Sign In</button>
+        <PoweredByZilbase onDark style={{marginTop:6}}/>
       </div>
     </div>
   );
@@ -2172,6 +2202,7 @@ function ParentPortalResults({ data, matricule, pin, onBack, onExit }) {
         )}
 
         <button onClick={onExit} style={{width:"100%",marginTop:16,padding:"10px",background:"transparent",border:"none",color:C.gray,fontSize:12,cursor:"pointer"}}>← Exit Parent Portal</button>
+        <PoweredByZilbase style={{marginTop:4,marginBottom:8}}/>
       </div>
     </div>
   );
@@ -2441,6 +2472,13 @@ function DashboardPage({ ctx, setPage }) {
           ))}
           {!notices.length && <Empty text="No notices yet."/>}
         </Card>
+      </div>
+      <div className="zb-brand" style={{marginTop:14,background:C.white,borderRadius:11,padding:"12px 14px",display:"flex",alignItems:"center",justifyContent:"space-between",gap:10,flexWrap:"wrap",borderLeft:`4px solid ${ZB.orange}`,boxShadow:"0 1px 3px rgba(0,0,0,0.06)"}}>
+        <div>
+          <div style={{fontSize:12.5,fontWeight:800,color:ZB.ink}}>Zilbase SM-S</div>
+          <div style={{fontSize:10.5,color:C.gray}}>School management system built by Zilbase</div>
+        </div>
+        <ZilbaseLogo height={22}/>
       </div>
     </div>
   );
