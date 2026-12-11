@@ -1174,8 +1174,11 @@ function AppMain() {
       ...(t.class_teacher_of !== undefined ? { class_teacher_of: t.class_teacher_of } : {}),
       active: t.active!==false, joined: t.joined||todayStr(),
     };
-    const { error } = await supabase.from("teachers").upsert(row, { onConflict:"id" });
-    if (error) throw error;
+    // An existing teacher is updated, not upserted: an upsert also needs INSERT permission, which is what blocked class masters
+    const exists = teachers.some(x => x.id===t.id);
+    const { id: _id, ...changes } = row;
+    const { error } = exists ? await supabase.from("teachers").update(changes).eq("id", t.id) : await supabase.from("teachers").upsert(row, { onConflict:"id" });
+    if (error) throw new Error(error.message + (/security|policy/i.test(error.message) ? " — Supabase is blocking this account. Run fix_rls.sql in the Supabase SQL Editor." : ""));
     await loadAll();
   }
 
@@ -1346,13 +1349,14 @@ function AppMain() {
 
   async function saveNotice(n) {
     const row = { title: n.title, body: n.body, author: n.author, posted_date: n.posted_date||todayStr() };
-    if (n.id) { await supabase.from("notices").update(row).eq("id", n.id); }
-    else       { await supabase.from("notices").insert(row); }
+    const { error } = n.id ? await supabase.from("notices").update(row).eq("id", n.id) : await supabase.from("notices").insert(row);
+    if (error) throw error;
     await loadAll();
   }
 
   async function deleteNotice(id) {
-    await supabase.from("notices").delete().eq("id", id);
+    const { error } = await supabase.from("notices").delete().eq("id", id);
+    if (error) throw error;
     await loadAll();
   }
 
@@ -3557,6 +3561,44 @@ async function functionErrorMessage(error) {
   return error?.message || "Unknown error";
 }
 
+// ─── Class masters: the admin picks one teacher per class ─────────────────────
+function ClassMastersPanel({ ctx }) {
+  const { teachers, loadAll } = ctx;
+  const [busy, setBusy] = useState("");
+  const active = teachers.filter(t => t.active!==false);
+  const holder = f => active.find(t => t.class_teacher_of===f);
+  const setFor = async (id, val) => { const { error } = await supabase.from("teachers").update({ class_teacher_of: val }).eq("id", id); if (error) throw error; };
+  async function assign(form, teacherId) {
+    const old = holder(form), nu = active.find(t => t.id===teacherId);
+    if ((old?.id||"")===(teacherId||"")) return;
+    if (nu?.class_teacher_of && nu.class_teacher_of!==form && !window.confirm(`${nu.name} is class master of ${nu.class_teacher_of}. Move them to ${form}?`)) return;
+    setBusy(form);
+    try {
+      if (nu) await setFor(nu.id, form);
+      if (old && old.id!==nu?.id) await setFor(old.id, null);
+      await loadAll();
+    } catch(e) {
+      alert("Could not assign: "+e.message+(/security|policy/i.test(e.message)?"\n\nSupabase is blocking this account. Run fix_rls.sql in the Supabase SQL Editor.":/column/i.test(e.message)?"\n\nRun migration2.sql in Supabase first.":""));
+    }
+    setBusy("");
+  }
+  return (
+    <div style={{background:C.white,borderRadius:10,padding:13,marginBottom:11,boxShadow:"0 1px 3px rgba(0,0,0,0.06)"}}>
+      <div style={{fontWeight:800,color:C.navy,fontSize:13,marginBottom:2}}>Class masters</div>
+      <div style={{fontSize:11,color:C.gray,marginBottom:9}}>The class master writes conduct and remarks for the class. One teacher per class.</div>
+      {FORMS.map(f => (
+        <div key={f} style={{display:"grid",gridTemplateColumns:"70px 1fr",gap:8,alignItems:"center",marginBottom:7}}>
+          <div style={{fontSize:12.5,fontWeight:700,color:C.navy}}>{f}</div>
+          <select style={inp} disabled={busy===f} value={holder(f)?.id||""} onChange={e=>assign(f, e.target.value)}>
+            <option value="">— none —</option>
+            {active.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
+          </select>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function TeachersPage({ ctx }) {
   const { teachers, saveTeacher } = ctx;
   const [modal,  setModal]  = useState(null);
@@ -3646,6 +3688,7 @@ function TeachersPage({ ctx }) {
         <Btn onClick={()=>{setForm({name:"",email:"",password:randomPassword(),assignments:{},active:true,joined:todayStr()});setErr("");setModal("add");}}>+ Create Teacher Account</Btn>
       </div>
       {err && <div style={{background:"#fef2f2",border:"1px solid #fca5a5",borderRadius:8,padding:"10px 12px",color:C.red,fontSize:11,marginBottom:11,wordBreak:"break-word",whiteSpace:"pre-wrap"}}>{err}</div>}
+      <ClassMastersPanel ctx={ctx}/>
       {teachers.map(t => (
         <div key={t.id} style={{background:C.white,borderRadius:10,padding:13,marginBottom:9,boxShadow:"0 1px 3px rgba(0,0,0,0.06)",borderTop:`4px solid ${t.active?C.navy:C.gray}`}}>
           <div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}>
@@ -4534,6 +4577,46 @@ function F5Cards({ ctx }) {
   );
 }
 
+// ─── Form 5: last date to enter marks for each mock ────────────────────────────
+function F5Deadlines({ ctx }) {
+  const { markDeadlines, markUnlocks, saveDeadline, setClassUnlocked } = ctx;
+  const [year, setYear] = useState(ACTIVE_YEAR);
+  const [vals, setVals] = useState({});
+  const [busy, setBusy] = useState("");
+  const current = seq => markDeadlines.find(d=>d.acad_year===year && d.seq===seq)?.deadline || "";
+  const run = async (key, fn) => {
+    setBusy(key);
+    try { await fn(); } catch(e) { alert("Could not save: "+e.message+(/security|policy|does not exist|relation/i.test(e.message)?"\n\nRun migration.sql and fix_rls.sql in Supabase.":"")); }
+    setBusy("");
+  };
+  return (
+    <div style={{background:C.white,borderRadius:10,padding:12,marginBottom:11,boxShadow:"0 1px 3px rgba(0,0,0,0.06)"}}>
+      <div style={{fontWeight:800,color:C.navy,fontSize:13,marginBottom:2}}>Last date to enter marks</div>
+      <div style={{fontSize:11,color:C.gray,marginBottom:8}}>Teachers are locked out the day after. The admin is never locked out. Clear the date to remove the deadline.</div>
+      <select style={{...inp,marginBottom:9}} value={year} onChange={e=>setYear(e.target.value)}>{ACAD_YEARS.map(y=><option key={y}>{y}</option>)}</select>
+      {F5_MOCKS.map(seq => {
+        const k = `${year}|${seq}`, cur = current(seq), val = vals[k] ?? cur;
+        const st = lockStatus("Form 5", seq, year, markDeadlines, markUnlocks);
+        return (
+          <div key={seq} style={{borderTop:`1px solid ${C.grayBg}`,paddingTop:9,marginTop:9}}>
+            <div style={{fontWeight:700,color:C.navy,fontSize:12.5}}>{seq}</div>
+            <div style={{fontSize:11,color:st.locked?C.red:C.gray,marginBottom:6}}>
+              {!st.deadline ? "No deadline set: teachers can always enter marks" : !st.passed ? `Open until ${fmtDate(st.deadline)}` : st.unlocked ? "Unlocked for correction" : `Locked since ${fmtDate(st.deadline)}`}
+            </div>
+            <div style={{display:"flex",gap:8}}>
+              <input type="date" style={{...inp,flex:1}} value={val} onChange={e=>setVals(v=>({...v,[k]:e.target.value}))}/>
+              <Btn disabled={busy===k} onClick={()=>run(k, ()=>saveDeadline(year, seq, val))}>{val?"Save":"Clear"}</Btn>
+            </div>
+            {st.passed && <div style={{marginTop:7}}>{st.unlocked
+              ? <SmBtn color={C.red} onClick={()=>run(k+"u", ()=>setClassUnlocked("Form 5", year, seq, false))}>🔒 Lock again</SmBtn>
+              : <SmBtn color={C.green} onClick={()=>run(k+"u", ()=>setClassUnlocked("Form 5", year, seq, true))}>🔓 Unlock for corrections</SmBtn>}</div>}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 function F5Tools({ ctx }) {
   const [sub, setSub] = useState("summary");
   return (
@@ -4546,7 +4629,7 @@ function F5Tools({ ctx }) {
       {sub==="summary" && <F5Summary ctx={ctx}/>}
       {sub==="gce"     && <F5Gce ctx={ctx}/>}
       {sub==="cards"   && <F5Cards ctx={ctx}/>}
-      {sub==="setup"   && <F5SetupPanel ctx={ctx}/>}
+      {sub==="setup"   && <><F5Deadlines ctx={ctx}/><F5SetupPanel ctx={ctx}/></>}
     </div>
   );
 }
@@ -5609,9 +5692,8 @@ function reportCardParts(student, env, sel, conduct) {
   </table>
 
   <table class="sig" style="margin-top:2mm"><tr>
-    <td style="width:33%"><div class="line"></div>Class Teacher / Prof. Principal</td>
-    <td style="width:34%"><div class="line"></div>Principal's Signature / Stamp</td>
-    <td style="width:33%"><div class="line"></div>Parent / Guardian</td>
+    <td style="width:50%"><div class="line"></div>Class Teacher / Prof. Principal</td>
+    <td style="width:50%"><div class="line"></div>Principal's Signature / Stamp</td>
   </tr></table>
 
   <div style="font-size:6.5pt;color:#444;text-align:center;line-height:1.4">
@@ -6294,6 +6376,81 @@ function printCouncilReport(meeting, decisions, snap, teacherNames=[]) {
   domPrint("sbc-council-report", html, "A4 portrait", "10mm");
 }
 
+const COUNCIL_PRINT_CSS = `<style>
+    .rep{font-family:'Segoe UI',Arial,sans-serif;color:#0D2340;font-size:11px;line-height:1.4}
+    .rep table.grid{width:100%;border-collapse:collapse}
+    .rep table.grid th{background:#0D2340;color:#fff;font-size:9.5px;padding:4px 5px;text-align:left;border:1px solid #0D2340}
+    .rep table.grid td{border:1px solid #cbd5e1;padding:4px 5px;vertical-align:top;font-size:10px}
+    .rep h3{font-size:12px;margin:14px 0 5px;padding-bottom:3px;border-bottom:2px solid #C9962A}
+    .box{display:inline-block;border:1px solid #cbd5e1;border-radius:6px;padding:5px 12px;margin:0 6px 6px 0;text-align:center}
+  </style>`;
+const councilPrintHead = (title, sel) => `<div style="text-align:center;border-bottom:3px double #0D2340;padding-bottom:8px">
+      <img src="${SCHOOL_LOGO}" alt="${SCHOOL.code}" style="width:70px;height:70px;object-fit:contain">
+      <div style="font-size:16px;font-weight:900;margin-top:3px">${SCHOOL.nameUpper}</div>
+      <div style="font-size:9px;color:#6B7280">${SCHOOL.placeRegion}</div>
+      <div style="display:inline-block;margin-top:7px;background:#0D2340;color:#fff;padding:3px 18px;border-radius:12px;font-weight:800;font-size:11px;letter-spacing:.5px">${title}</div>
+    </div>
+    <table style="width:100%;margin-top:9px;font-size:11px"><tr>
+      <td><strong>Class:</strong> ${escHtml(sel.form)}</td><td><strong>Term:</strong> ${escHtml(sel.term)}</td>
+      <td style="text-align:right"><strong>Academic Year:</strong> ${escHtml(sel.year)}</td>
+    </tr></table>`;
+const councilPrintSigs = `<table style="width:100%;margin-top:34px;font-size:10px"><tr>
+      <td style="width:50%;text-align:center"><div style="border-top:1px solid #0D2340;width:80%;margin:0 auto;padding-top:3px">Class Master / Council Secretary</div></td>
+      <td style="width:50%;text-align:center"><div style="border-top:1px solid #0D2340;width:80%;margin:0 auto;padding-top:3px">Principal</div></td>
+    </tr></table>`;
+
+// Class ranking sheet for the selected class, term and year
+function printCouncilRankings(sel, stats, ranking) {
+  const snap = buildCouncilSnapshot(stats, sel.form);
+  const rows = ranking.list.map(r => `<tr>
+      <td style="text-align:center;font-weight:700">${r.pos}</td>
+      <td><strong>${escHtml(r.student.name)}</strong><br><span style="color:#6B7280;font-size:9px">${escHtml(r.student.id)}</span></td>
+      <td style="text-align:center;font-weight:700;color:${r.avg>=PASS_MARK?"#15803D":"#B91C1C"}">${fmt2(r.avg)}</td>
+      <td style="color:#15803D">${r.strengths.length ? r.strengths.map(x=>`${escHtml(x.sub)} (${fmt1(x.avg)})`).join(", ") : "—"}</td>
+      <td style="color:#B91C1C">${r.weaknesses.length ? r.weaknesses.map(x=>`${escHtml(x.sub)} (${fmt1(x.avg)})`).join(", ") : "—"}</td>
+    </tr>`).join("");
+  const html = `${COUNCIL_PRINT_CSS}<div class="rep">
+    ${councilPrintHead("CLASS COUNCIL — CLASS RANKING", sel)}
+    <h3>Class performance summary</h3>
+    <div>
+      <div class="box"><div style="font-size:9px;color:#6B7280">Class average</div><div style="font-size:15px;font-weight:900">${fmt2(snap.classAvg)}/20</div></div>
+      <div class="box"><div style="font-size:9px;color:#6B7280">Pass rate</div><div style="font-size:15px;font-weight:900">${fmt1(snap.passRate)}%</div></div>
+      <div class="box"><div style="font-size:9px;color:#6B7280">Students ranked</div><div style="font-size:15px;font-weight:900">${snap.assessed}</div></div>
+      <div class="box"><div style="font-size:9px;color:#6B7280">Students at risk</div><div style="font-size:15px;font-weight:900;color:#B91C1C">${snap.atRisk}</div></div>
+    </div>
+    <h3>Ranking of all students</h3>
+    <table class="grid"><thead><tr><th style="width:36px">Pos.</th><th>Student</th><th style="width:56px">Average /20</th><th>Strengths</th><th>Weaknesses</th></tr></thead>
+    <tbody>${rows || `<tr><td colspan="5" style="text-align:center;color:#6B7280">No ranked students</td></tr>`}</tbody></table>
+    ${stats.noMarks>0 ? `<div style="margin-top:6px;font-size:9px;color:#6B7280">${stats.noMarks} student(s) with no marks this term are not ranked.</div>` : ""}
+    ${councilPrintSigs}
+    <div style="margin-top:12px;font-size:8.5px;color:#9ca3af;text-align:center">Printed on ${fmtDate(todayStr())}</div>
+  </div>`;
+  domPrint("sbc-council-rank", html, "A4 portrait", "10mm");
+}
+
+// Follow-up list of council decisions for the class (all terms of the year)
+function printCouncilActions(sel, decisions, filterLabel) {
+  const rows = decisions.map((d,i) => {
+    const stl = DECISION_STATUS[d.status] || DECISION_STATUS.pending;
+    return `<tr>
+      <td style="text-align:center">${i+1}</td>
+      <td>${escHtml(d.decision)}</td>
+      <td>${escHtml(d.responsible||"—")}</td>
+      <td style="text-align:center">${d.deadline ? fmtDate(d.deadline) : "—"}${isOverdue(d)?`<br><span style="color:#B91C1C;font-weight:700;font-size:9px">OVERDUE</span>`:""}</td>
+      <td style="text-align:center;font-weight:700;color:${stl.color}">${stl.label}${d.status==="completed"&&d.completed_on?`<br><span style="font-weight:400;font-size:9px">${fmtDate(d.completed_on)}</span>`:""}</td>
+      <td style="font-size:9px">${escHtml(d.meeting?.term||"")}<br>${d.meeting?.meeting_date ? fmtDate(d.meeting.meeting_date) : ""}</td>
+    </tr>`; }).join("");
+  const html = `${COUNCIL_PRINT_CSS}<div class="rep">
+    ${councilPrintHead("CLASS COUNCIL — DECISIONS AND FOLLOW-UP", { form:sel.form, term:"All terms", year:sel.year })}
+    <h3>${escHtml(filterLabel)} decisions (${decisions.length})</h3>
+    <table class="grid"><thead><tr><th style="width:24px">#</th><th>Decision</th><th style="width:100px">Responsible</th><th style="width:62px">Deadline</th><th style="width:70px">Status</th><th style="width:62px">From meeting</th></tr></thead>
+    <tbody>${rows || `<tr><td colspan="6" style="text-align:center;color:#6B7280">No decisions</td></tr>`}</tbody></table>
+    ${councilPrintSigs}
+    <div style="margin-top:12px;font-size:8.5px;color:#9ca3af;text-align:center">Statuses as on ${fmtDate(todayStr())}</div>
+  </div>`;
+  domPrint("sbc-council-actions", html, "A4 portrait", "10mm");
+}
+
 const blankDecision = () => ({ key:Math.random().toString(36).slice(2), id:null, decision:"", responsible:"", deadline:"", status:"pending", completed_on:null });
 
 function ClassCouncilPage({ ctx }) {
@@ -6460,7 +6617,7 @@ function ClassCouncilPage({ ctx }) {
           <div style={{fontSize:12.5,fontWeight:800,color:C.red,margin:"12px 0 7px"}}>⚠️ Bottom three</div>
           {ranking.bottom.length ? ranking.bottom.map(r=><StudentCard key={r.student.id} r={r} accent={C.red}/>) : <div style={{fontSize:12,color:C.gray}}>Class too small for a separate bottom three.</div>}
           {stats.noMarks>0 && <div style={{fontSize:10.5,color:C.gray,marginTop:6}}>{stats.noMarks} student(s) with no marks this term are not ranked.</div>}
-          <div style={{marginTop:10}}><SmBtn color={C.navyMid} onClick={()=>setShowFull(v=>!v)}>{showFull?"Hide full class list":"Show full class list"}</SmBtn></div>
+          <div style={{marginTop:10,display:"flex",gap:8,flexWrap:"wrap"}}><SmBtn color={C.navyMid} onClick={()=>setShowFull(v=>!v)}>{showFull?"Hide full class list":"Show full class list"}</SmBtn><SmBtn color={C.green} onClick={()=>printCouncilRankings(sel, stats, ranking)}>🖨️ Print rankings</SmBtn></div>
           {showFull && (
             <div style={{marginTop:9}}>
               {ranking.list.map(r=>(
@@ -6535,7 +6692,10 @@ function ClassCouncilPage({ ctx }) {
               <button key={k} onClick={()=>setActFilter(k)} style={{padding:"5px 12px",borderRadius:14,fontSize:11.5,fontWeight:700,cursor:"pointer",border:`1px solid ${actFilter===k?C.navy:C.border}`,background:actFilter===k?C.navy:C.white,color:actFilter===k?C.white:C.gray}}>{l}</button>
             ))}
           </div>
-          <div style={{fontSize:10.5,color:C.gray,marginBottom:8}}>All terms of {sel.year} for {sel.form}</div>
+          <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:8,marginBottom:8}}>
+            <div style={{fontSize:10.5,color:C.gray}}>All terms of {sel.year} for {sel.form}</div>
+            <SmBtn color={C.green} onClick={()=>printCouncilActions(sel, shownDecisions, actFilter==="all"?"All":actFilter==="completed"?"Completed":"Open")}>🖨️ Print actions</SmBtn>
+          </div>
           {!shownDecisions.length && <Empty text="No decisions to show."/>}
           {shownDecisions.map(d=>(
             <div key={d.id} style={{border:`1px solid ${isOverdue(d)?"#fca5a5":C.grayLight}`,borderLeft:`4px solid ${DECISION_STATUS[d.status]?.color||C.gray}`,borderRadius:9,padding:"9px 11px",marginBottom:8}}>
@@ -7250,9 +7410,11 @@ function NoticesPage({ ctx }) {
   const [form,  setForm]  = useState({ title:"", body:"" });
 
   async function save() {
-    if (!form.title.trim()) return;
-    await saveNotice({ ...form, id:modal==="add"?null:modal.id, author:auth.user.name, posted_date:form.posted_date||todayStr() });
-    setModal(null);
+    if (!form.title.trim()) { alert("Please type a title."); return; }
+    try {
+      await saveNotice({ ...form, id:modal==="add"?null:modal.id, author:auth.user.name, posted_date:form.posted_date||todayStr() });
+      setModal(null);
+    } catch(e) { alert("Could not post the notice: "+e.message+(/security|policy|permission/i.test(e.message)?"\n\nSupabase is blocking this account. Run fix_rls.sql in the Supabase SQL Editor.":"")); }
   }
 
   return (
@@ -7269,7 +7431,7 @@ function NoticesPage({ ctx }) {
             {auth.role==="admin" && (
               <div style={{display:"flex",gap:5,flexShrink:0}}>
                 <SmBtn onClick={()=>{setForm({title:n.title,body:n.body,posted_date:n.posted_date});setModal(n);}} color={C.green}>Edit</SmBtn>
-                <SmBtn onClick={()=>{if(confirm("Delete this notice?")) deleteNotice(n.id);}} color={C.red}>Del</SmBtn>
+                <SmBtn onClick={()=>{if(confirm("Delete this notice?")) deleteNotice(n.id).catch(e=>alert("Could not delete: "+e.message));}} color={C.red}>Del</SmBtn>
               </div>
             )}
           </div>
