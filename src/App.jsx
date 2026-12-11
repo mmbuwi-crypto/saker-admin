@@ -572,17 +572,119 @@ const ZB = { orange:"#FF5D00", ink:"#191C21" };
 const ZB_HASH = "#zilbase-sm-s";
 const ZILBASE_SMS_URL = ZB_HASH;
 const ZB_WHATSAPP = "https://wa.me/237673714739?text="+encodeURIComponent("Hello Zilbase, I would like a demo of SM-S for my school.");
-const ZB_FEATURES = [
-  ["Offline marks entry","Teachers enter sequence marks anywhere. No network? Marks are saved on the phone and upload automatically later."],
-  ["Report cards in minutes","Averages, coefficients, ranks and remarks are calculated for you. Print one card or a whole class as one PDF."],
-  ["WhatsApp results alerts","Send every parent their child's average and position, ready-written, one tap per parent."],
-  ["Parent Portal","Parents sign in with a matricule and PIN to see marks, attendance, fees, timetable and the report card."],
-  ["Fees and receipts","Track instalments, print receipts and statements, and accept MTN MoMo and Orange Money."],
-  ["Form 5 and GCE","Mock results, subject choices by parents, GCE cards and past papers students can download."],
-  ["ID cards with QR code","Student ID cards with photo and QR code, printed straight from the system."],
-  ["Attendance and timetable","Daily registers, attendance totals on report cards, and class timetables."],
-  ["Class council and honour roll","Rankings, promotion decisions and certificates for the best students."],
+const ZB_FEATURES = [ // every feature of Zilbase SM-S, grouped
+  ["Students and registration", [
+    ["Student registration","Register students with photo, parent details and registration receipts."],
+    ["Automatic matricules","Each student gets a matricule number by form, plus a 4-digit PIN for the parent."],
+    ["Bulk import from Excel","Bring in a whole class list at once instead of typing every name."],
+    ["Promotion and new school year","Promote students to the next form and roll over to a new academic year in a few taps."],
+    ["Arts and Science streams","Split forms into Arts and Science, each with its own subjects."],
+    ["Student ID cards","ID cards with photo and QR code, printed straight from the system."],
+  ]],
+  ["Teachers and marks", [
+    ["Teacher accounts","Each teacher signs in and sees only the classes and subjects they teach."],
+    ["Offline marks entry","Enter marks with no internet. They save on the phone and upload by themselves later."],
+    ["Offline sign-in","Teachers can sign in on their own phone even without network."],
+    ["Marks deadlines and control","Set a closing date for each sequence, lock mark sheets, and unlock a class when needed."],
+    ["Missing marks alerts","The dashboard shows which mark sheets are still empty."],
+    ["Class remarks","Class masters write conduct and remarks that print on the report card."],
+    ["Subjects and coefficients","Add or remove subjects and set them per class, with coefficients."],
+  ]],
+  ["Results and reports", [
+    ["Report cards","Averages, coefficients, grades and positions calculated for you. Print one card or a whole class as one PDF."],
+    ["Report cards on WhatsApp","Save a student's report card as a PDF and send it to the parent on WhatsApp."],
+    ["WhatsApp results alerts","Send every parent their child's average and position, ready-written, one tap per parent."],
+    ["Performance analysis","Follow how each class and each student is doing, term by term."],
+    ["Subject results","See the results for each subject across the class."],
+    ["Class council","Rankings, promotion decisions and printed council reports."],
+    ["Honour roll","Lists of the best students with printable certificates."],
+    ["Form 5 and GCE","Pre Mock and Regional Mock results, GCE examination cards and GCE results."],
+  ]],
+  ["Fees and payments", [
+    ["School fees","Track instalments and balances for every student."],
+    ["Receipts and statements","Print fee receipts, payment slips and fee statements."],
+    ["Mobile money","Parents pay with MTN MoMo or Orange Money, and the bursar approves each payment."],
+    ["One fees officer","Only the administrator you choose can see and manage fees."],
+  ]],
+  ["Parents", [
+    ["Parent Portal","Parents sign in with the matricule and PIN to see marks, attendance and fees."],
+    ["Report card download","Parents see and download their child's report card."],
+    ["Form 5 subject choice","Parents choose their child's GCE subjects online before the closing date."],
+    ["Timetable and GCE papers","Parents and students see the class timetable and download GCE past papers."],
+  ]],
+  ["School life", [
+    ["Attendance","Daily registers, with totals printed on report cards."],
+    ["Timetable","Build and print class timetables."],
+    ["Notices","Post announcements for staff."],
+    ["School calendar","Exams, holidays and events in one calendar."],
+  ]],
+  ["Safety and records", [
+    ["Excel backup","Download all students, marks, fees, attendance and remarks in one Excel file."],
+    ["Excel exports","Export class lists and results to Excel."],
+    ["Secure accounts","Separate access for administrators and teachers, password reset by email, and parent PINs that lock after wrong tries."],
+    ["Works on any phone","No computer needed. It runs in the browser and can be added to the home screen."],
+  ]],
 ];
+// ─── Demo tour on the Zilbase SM-S page: made-up data only, never reads the school's database ───
+function ZbDemo() {
+  const tabs = ["Dashboard","Marks entry","Report card","Parent Portal","WhatsApp alert"];
+  const [tab, setTab] = useState(tabs[0]);
+  const [offline, setOffline] = useState(true);
+  const [scores, setScores] = useState({ "Ayuk Brenda":"15", "Ngwa Collins":"12.5", "Tabi Esther":"", "Fon Kelvin":"9", "Lum Grace":"" });
+  const [saved, setSaved] = useState(false);
+  const nv = Object.values(scores).filter(v => v!=="" && !isNaN(v)).map(Number);
+  const classAvg = nv.length ? (nv.reduce((a,b)=>a+b,0)/nv.length).toFixed(2) : "—";
+  const card = { background:"#fff", borderRadius:9, padding:10, marginBottom:8, boxShadow:"0 1px 2px rgba(0,0,0,.06)" };
+  const row = { display:"flex", justifyContent:"space-between", gap:8, fontSize:12, padding:"5px 0", borderTop:`1px solid ${C.grayLight}` };
+  const top = (t, sub) => (
+    <div style={{background:C.navy,color:"#fff",padding:"10px 12px",display:"flex",justifyContent:"space-between",alignItems:"center"}}>
+      <div><div style={{fontWeight:800,fontSize:12}}>{t}</div><div style={{color:C.goldLight,fontSize:9}}>{sub}</div></div><span style={{fontSize:16}}>☰</span>
+    </div>);
+  const report = [["English Language",3,14.5],["French",3,12],["Mathematics",4,16],["Biology",2,13.5],["Chemistry",2,11],["Computer Science",2,17]];
+  const rAvg = (report.reduce((a,r)=>a+r[1]*r[2],0)/report.reduce((a,r)=>a+r[1],0)).toFixed(2);
+  const screens = {
+    "Dashboard": <>{top("Demo College","Demo Town")}<div style={{padding:10}}>
+      <div style={{...card,background:C.navy,color:"#fff"}}><div style={{fontWeight:800,fontSize:13}}>Welcome, Principal! 👋</div><div style={{fontSize:10,opacity:.7}}>Academic Year 2026/2027</div></div>
+      <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8}}>
+        {[["✅","412","Registered",C.green],["⏳","18","Pending Reg.",C.red],["💰","9,850k F","Fees Collected",C.gold],["📝","3","Missing mark sheets",C.navy]].map(([i,v,l,c]) => <div key={l} style={{...card,borderLeft:`4px solid ${c}`,marginBottom:0}}><div>{i}</div><div style={{fontWeight:900,color:c,fontSize:16}}>{v}</div><div style={{fontSize:10,color:C.gray}}>{l}</div></div>)}
+      </div>
+      <div style={{...card,marginTop:8}}><div style={{fontWeight:800,fontSize:12,color:C.navy,marginBottom:6}}>Enrollment by Form</div>
+        {[["Form 1",96],["Form 2",88],["Form 3",84],["Form 4",79],["Form 5",65]].map(([f,n]) => <div key={f} style={{display:"flex",alignItems:"center",gap:6,marginBottom:5,fontSize:10}}><span style={{width:40,color:C.gray}}>{f}</span><div style={{flex:1,background:C.grayBg,borderRadius:3}}><div style={{width:`${n}%`,background:C.navy,color:"#fff",borderRadius:3,paddingLeft:4,fontSize:9}}>{n}</div></div></div>)}
+      </div></div></>,
+    "Marks entry": <>{top("Marks · Form 3","Mathematics · Sequence 1")}<div style={{padding:10}}>
+      <button onClick={()=>setOffline(o=>!o)} style={{...card,width:"100%",border:"none",textAlign:"left",cursor:"pointer",background:offline?"#fef2f2":"#f0fdf4",color:offline?"#991b1b":"#166534",fontSize:11,fontWeight:700}}>{offline?"📡 No internet: marks save on this phone (tap to go online)":"✓ Online: marks upload straight away (tap to go offline)"}</button>
+      <div style={card}>{Object.keys(scores).map(n => <div key={n} style={{...row,alignItems:"center"}}><span>{n}</span><input inputMode="decimal" value={scores[n]} placeholder="/20" onChange={e=>{ const v=e.target.value.replace(/[^0-9.]/g,""); if (v===""||Number(v)<=20) { setScores(sc=>({...sc,[n]:v})); setSaved(false); } }} style={{...inp,width:62,padding:"5px 7px",textAlign:"center"}}/></div>)}
+        <div style={{...row,fontWeight:800}}><span>Class average</span><span>{classAvg}</span></div></div>
+      <button onClick={()=>setSaved(true)} style={{width:"100%",padding:10,background:C.navy,color:"#fff",border:"none",borderRadius:8,fontWeight:800,cursor:"pointer"}}>Save marks</button>
+      {saved && <div style={{fontSize:11,marginTop:8,color:offline?"#92400e":"#166534",fontWeight:700}}>{offline?`⏳ ${nv.length} marks saved on this phone. They will upload by themselves when the network returns.`:`✓ ${nv.length} marks saved.`}</div>}
+      <div style={{fontSize:10,color:C.gray,marginTop:6}}>Try it: type scores out of 20.</div></div></>,
+    "Report card": <>{top("Report Cards","First Term · Form 4 Science")}<div style={{padding:10}}><div style={card}>
+      <div style={{textAlign:"center",fontWeight:900,fontSize:12,color:C.navy}}>DEMO COLLEGE</div><div style={{textAlign:"center",fontSize:10,color:C.gray,marginBottom:6}}>First Term Report Card · 2026/2027</div>
+      <div style={{fontSize:11,marginBottom:4}}><b>Ayuk Brenda</b> · Form 4 Science</div>
+      <div style={{...row,fontWeight:800,color:C.gray,fontSize:10}}><span style={{flex:1}}>Subject</span><span style={{width:30,textAlign:"center"}}>Coef</span><span style={{width:36,textAlign:"right"}}>/20</span></div>
+      {report.map(([sb,c,v]) => <div key={sb} style={{...row,fontSize:11}}><span style={{flex:1}}>{sb}</span><span style={{width:30,textAlign:"center"}}>{c}</span><span style={{width:36,textAlign:"right",fontWeight:700}}>{v}</span></div>)}
+      <div style={{...row,fontWeight:900,color:C.navy}}><span>Average</span><span>{rAvg}/20</span></div><div style={{...row,fontWeight:900,color:C.navy}}><span>Position</span><span>3 of 41</span></div></div>
+      <div style={{fontSize:10,color:C.gray}}>Averages, coefficients and ranks are worked out for you. Print one card or the whole class as one PDF.</div></div></>,
+    "Parent Portal": <><div style={{background:C.navy,color:"#fff",padding:"10px 12px"}}><div style={{fontWeight:800,fontSize:12}}>Ayuk Brenda</div><div style={{color:C.goldLight,fontSize:9}}>Form 4 Science</div></div><div style={{padding:10}}>
+      <div style={card}><div style={row}><span>First Term average</span><b>{rAvg}/20</b></div><div style={row}><span>Position</span><b>3 of 41</b></div><div style={row}><span>Days absent</span><b>2</b></div><div style={row}><span>School fees</span><b style={{color:C.green}}>Paid</b></div></div>
+      <div style={card}>{["📄 Download report card","🗓️ Class timetable","📚 GCE past papers","💳 Pay with MoMo / Orange Money"].map(x => <div key={x} style={{...row,fontSize:12}}>{x}</div>)}</div>
+      <div style={{fontSize:10,color:C.gray}}>Parents sign in with the matricule and a 4-digit PIN.</div></div></>,
+    "WhatsApp alert": <div style={{background:"#e5ddd5",minHeight:"100%",padding:10}}>
+      <div style={{background:"#075E54",color:"#fff",margin:-10,marginBottom:10,padding:"10px 12px",fontWeight:700,fontSize:12}}>Mrs Ayuk (parent)</div>
+      <div style={{background:"#dcf8c6",borderRadius:8,padding:"8px 10px",fontSize:12,whiteSpace:"pre-wrap",marginLeft:24,lineHeight:1.45}}>{`Good day Mrs Ayuk,\nAyuk Brenda's First Term results (2026/2027) are out.\n\nAverage: ${rAvg}/20 (Very Good)\nPosition: 3 of 41 in Form 4\n\nSee every subject and the report card on the Parent Portal.\n\nDemo College`}</div>
+      <div style={{fontSize:10,color:"#555",marginTop:8}}>Written for you. The school taps Send once per parent.</div></div>,
+  };
+  return (
+    <div>
+      <div style={{display:"flex",gap:6,overflowX:"auto",paddingBottom:6,marginBottom:12}}>
+        {tabs.map(t => <button key={t} onClick={()=>setTab(t)} style={{flexShrink:0,padding:"8px 12px",borderRadius:20,border:`1.5px solid ${tab===t?ZB.orange:"#e6e7ea"}`,background:tab===t?ZB.orange:"#fff",color:tab===t?"#fff":ZB.ink,fontWeight:700,fontSize:12.5,cursor:"pointer"}}>{t}</button>)}
+      </div>
+      <div style={{width:"100%",maxWidth:300,margin:"0 auto",border:`9px solid ${ZB.ink}`,borderRadius:30,overflow:"hidden",background:C.grayBg,height:520,overflowY:"auto"}}>{screens[tab]}</div>
+      <div style={{textAlign:"center",fontSize:12,color:"#5b6170",marginTop:10}}>Demo with made-up students. Tap the tabs to look around.</div>
+    </div>
+  );
+}
+
 function ZilbaseSalesPage({ onBack }) {
   const ink = ZB.ink, muted = "#5b6170", line = "#e6e7ea";
   const btn = { display:"inline-block", background:ZB.orange, color:"#fff", textDecoration:"none", fontWeight:800, padding:"12px 20px", borderRadius:10, fontSize:15 };
@@ -615,17 +717,26 @@ function ZilbaseSalesPage({ onBack }) {
           <div style={{fontSize:13,color:muted,marginTop:12}}>You are looking at it: this school already runs on Zilbase SM-S.</div>
         </div>
         <div style={sec}>
+          <h2 style={h2}>See how it looks</h2>
+          <p style={{color:muted,margin:"0 0 20px",lineHeight:1.6}}>A quick tour of the screens principals, teachers and parents use every day.</p>
+          <ZbDemo/>
+        </div>
+        <div style={sec}>
           <h2 style={h2}>Everything the office does, in one place</h2>
-          <p style={{color:muted,margin:"0 0 24px",lineHeight:1.6}}>Built for how Cameroonian schools run: sequences and terms, Arts and Science streams, Form 5 GCE preparation and mobile money.</p>
-          <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(240px,1fr))",gap:"24px 28px"}}>
-            {ZB_FEATURES.map(([t,d]) => (
-              <div key={t}>
-                <div style={{width:26,height:4,background:ZB.orange,marginBottom:10}}/>
-                <div style={{fontWeight:800,fontSize:16,marginBottom:4}}>{t}</div>
-                <div style={{color:muted,fontSize:14.5,lineHeight:1.55}}>{d}</div>
+          <p style={{color:muted,margin:"0 0 24px",lineHeight:1.6}}>Every feature, built for how Cameroonian schools run: sequences and terms, Arts and Science streams, Form 5 GCE preparation and mobile money.</p>
+          {ZB_FEATURES.map(([group, items]) => (
+            <div key={group} style={{marginBottom:28}}>
+              <div style={{fontWeight:800,fontSize:18,marginBottom:12,paddingBottom:6,borderBottom:`2px solid ${ZB.orange}`,display:"inline-block"}}>{group}</div>
+              <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(240px,1fr))",gap:"16px 28px"}}>
+                {items.map(([t,d]) => (
+                  <div key={t}>
+                    <div style={{fontWeight:800,fontSize:15.5,marginBottom:3}}>{t}</div>
+                    <div style={{color:muted,fontSize:14.5,lineHeight:1.55}}>{d}</div>
+                  </div>
+                ))}
               </div>
-            ))}
-          </div>
+            </div>
+          ))}
         </div>
         <div style={sec}>
           <h2 style={h2}>Simple pricing</h2>
