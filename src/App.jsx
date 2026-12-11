@@ -567,6 +567,76 @@ function printPaymentSlip(sub, student) {
 // Zilbase built this system (Zilbase SM-S). The mark is for the SCREEN only: never add it to report cards,
 // receipts, ID cards, timetables, certificates or any other printed school document. It is also hidden when printing.
 const ZB = { orange:"#FF5D00", ink:"#191C21" };
+// The Zilbase mark opens the Zilbase SM-S page inside this system (no sign-in needed).
+// Shareable link for other schools: <portal address>/#zilbase-sm-s
+const ZB_HASH = "#zilbase-sm-s";
+const ZILBASE_SMS_URL = ZB_HASH;
+const ZB_WHATSAPP = "https://wa.me/237673714739?text="+encodeURIComponent("Hello Zilbase, I would like a demo of SM-S for my school.");
+const ZB_FEATURES = [
+  ["Offline marks entry","Teachers enter sequence marks anywhere. No network? Marks are saved on the phone and upload automatically later."],
+  ["Report cards in minutes","Averages, coefficients, ranks and remarks are calculated for you. Print one card or a whole class as one PDF."],
+  ["WhatsApp results alerts","Send every parent their child's average and position, ready-written, one tap per parent."],
+  ["Parent Portal","Parents sign in with a matricule and PIN to see marks, attendance, fees, timetable and the report card."],
+  ["Fees and receipts","Track instalments, print receipts and statements, and accept MTN MoMo and Orange Money."],
+  ["Form 5 and GCE","Mock results, subject choices by parents, GCE cards and past papers students can download."],
+  ["ID cards with QR code","Student ID cards with photo and QR code, printed straight from the system."],
+  ["Attendance and timetable","Daily registers, attendance totals on report cards, and class timetables."],
+  ["Class council and honour roll","Rankings, promotion decisions and certificates for the best students."],
+];
+function ZilbaseSalesPage({ onBack }) {
+  const ink = ZB.ink, muted = "#5b6170", line = "#e6e7ea";
+  const btn = { display:"inline-block", background:ZB.orange, color:"#fff", textDecoration:"none", fontWeight:800, padding:"12px 20px", borderRadius:10, fontSize:15 };
+  const h2 = { fontSize:26, lineHeight:1.15, margin:"0 0 8px", color:ink };
+  const sec = { padding:"36px 0", borderTop:`1px solid ${line}` };
+  useEffect(() => { window.scrollTo(0,0); }, []);
+  return (
+    <div style={{minHeight:"100vh",background:"#fff",color:ink,fontFamily:"'Segoe UI',system-ui,sans-serif"}}>
+      <div style={{position:"sticky",top:0,zIndex:5,background:"#fff",borderBottom:`1px solid ${line}`}}>
+        <div style={{maxWidth:960,margin:"0 auto",padding:"10px 16px",display:"flex",alignItems:"center",justifyContent:"space-between",gap:10}}>
+          <button onClick={onBack} style={{background:"none",border:"none",color:muted,fontSize:13,cursor:"pointer",padding:0}}>← Back</button>
+          <ZilbaseLogo height={22}/>
+          <a href={ZB_WHATSAPP} target="_blank" rel="noopener noreferrer" style={{...btn,padding:"8px 12px",fontSize:12.5}}>Book a demo</a>
+        </div>
+      </div>
+      <div style={{maxWidth:960,margin:"0 auto",padding:"0 18px"}}>
+        <div style={{padding:"40px 0 32px"}}>
+          <div style={{fontWeight:800,color:ZB.orange,marginBottom:10}}>Zilbase SM-S</div>
+          <h1 style={{fontSize:"clamp(32px,7vw,52px)",lineHeight:1.05,margin:"0 0 16px",letterSpacing:"-.02em"}}>Your whole school, run from a phone.</h1>
+          <p style={{fontSize:17,color:muted,maxWidth:560,margin:"0 0 24px",lineHeight:1.6}}>Zilbase SM-S handles marks, report cards, fees and parents for secondary schools in Cameroon. Teachers can enter marks with no internet, and everything syncs when the network comes back.</p>
+          <a href={ZB_WHATSAPP} target="_blank" rel="noopener noreferrer" style={btn}>Book a demo on WhatsApp</a>
+          <div style={{fontSize:13,color:muted,marginTop:12}}>You are looking at it: this school already runs on Zilbase SM-S.</div>
+        </div>
+        <div style={sec}>
+          <h2 style={h2}>Everything the office does, in one place</h2>
+          <p style={{color:muted,margin:"0 0 24px",lineHeight:1.6}}>Built for how Cameroonian schools run: sequences and terms, Arts and Science streams, Form 5 GCE preparation and mobile money.</p>
+          <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(240px,1fr))",gap:"24px 28px"}}>
+            {ZB_FEATURES.map(([t,d]) => (
+              <div key={t}>
+                <div style={{width:26,height:4,background:ZB.orange,marginBottom:10}}/>
+                <div style={{fontWeight:800,fontSize:16,marginBottom:4}}>{t}</div>
+                <div style={{color:muted,fontSize:14.5,lineHeight:1.55}}>{d}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+        <div style={sec}>
+          <h2 style={h2}>Simple pricing</h2>
+          <div style={{background:"#f6f6f7",borderRadius:16,padding:24,marginTop:14}}>
+            <div style={{fontSize:44,fontWeight:800,lineHeight:1}}>350,000 F <span style={{fontSize:15,color:muted,fontWeight:600}}>one-time payment</span></div>
+            <p style={{color:muted,margin:"14px 0 8px",lineHeight:1.6}}>Pay once and the system is set up for your school: students, teachers, subjects, streams and your crest.</p>
+            <p style={{color:muted,margin:0,lineHeight:1.6}}>After that, a small maintenance fee of 500 F per student per year, paid by parents through the platform with MTN MoMo or Orange Money, covers hosting, updates and support.</p>
+          </div>
+        </div>
+        <div style={{...sec,textAlign:"center",padding:"44px 0"}}>
+          <h2 style={h2}>See it working at your school</h2>
+          <p style={{color:muted,margin:"0 0 20px"}}>We'll walk you through it on WhatsApp or in person.</p>
+          <a href={ZB_WHATSAPP} target="_blank" rel="noopener noreferrer" style={btn}>Book a demo</a>
+        </div>
+      </div>
+      <div style={{borderTop:`1px solid ${line}`,padding:"18px",textAlign:"center",color:muted,fontSize:13}}>© {new Date().getFullYear()} Zilbase · Zilbase SM-S is a Zilbase project</div>
+    </div>
+  );
+}
 function ZilbaseLogo({ height=18, onDark=false }) {
   const ink = onDark ? "#FFFFFF" : ZB.ink;
   return (
@@ -581,11 +651,12 @@ function ZilbaseLogo({ height=18, onDark=false }) {
 }
 function PoweredByZilbase({ onDark=false, size=15, style }) {
   return (
-    <div className="zb-brand" style={{display:"flex",alignItems:"center",justifyContent:"center",gap:6,...style}}>
+    <a className="zb-brand" href={ZILBASE_SMS_URL} title="Zilbase SM-S — get it for your school"
+       style={{display:"flex",alignItems:"center",justifyContent:"center",gap:6,textDecoration:"none",cursor:"pointer",...style}}>
       <style>{"@media print{.zb-brand{display:none!important}}"}</style>
       <span style={{fontSize:10,color:onDark?"rgba(255,255,255,0.55)":C.gray}}>Powered by</span>
       <ZilbaseLogo height={size} onDark={onDark}/>
-    </div>
+    </a>
   );
 }
 
@@ -812,6 +883,13 @@ function AppMain() {
   const [roleLoading, setRoleLoading] = useState(false);
   const [roleError, setRoleError] = useState("");
   const [page,       setPage]       = useState("dashboard");
+  const [zbPage,     setZbPage]     = useState(() => window.location.hash===ZB_HASH); // Zilbase SM-S page (public, no sign-in)
+  const zbFromApp = useRef(false); // true when opened by tapping the Zilbase mark (Back returns to where you were)
+  useEffect(() => {
+    const onHash = () => { const on = window.location.hash===ZB_HASH; if (on) zbFromApp.current = true; setZbPage(on); setMenuOpen(false); };
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
   const [menuOpen,   setMenuOpen]   = useState(false);
   const [recoveryMode, setRecoveryMode] = useState(false); // true when user arrived via password-reset email link
 
@@ -1462,6 +1540,7 @@ function AppMain() {
 
   // ── Loading / not-logged-in screens ────────────────────────────────────────
   // Parent Portal doesn't need staff auth at all — short-circuit everything else
+  if (zbPage) return <ZilbaseSalesPage onBack={()=>{ if (zbFromApp.current) window.history.back(); else { window.history.replaceState(null,"",window.location.pathname+window.location.search); setZbPage(false); } }}/>;
   if (portalMode) return <ParentPortal onBack={()=>setPortalMode(false)}/>;
 
   if (session === undefined) return (
@@ -2473,13 +2552,13 @@ function DashboardPage({ ctx, setPage }) {
           {!notices.length && <Empty text="No notices yet."/>}
         </Card>
       </div>
-      <div className="zb-brand" style={{marginTop:14,background:C.white,borderRadius:11,padding:"12px 14px",display:"flex",alignItems:"center",justifyContent:"space-between",gap:10,flexWrap:"wrap",borderLeft:`4px solid ${ZB.orange}`,boxShadow:"0 1px 3px rgba(0,0,0,0.06)"}}>
+      <a className="zb-brand" href={ZILBASE_SMS_URL} style={{textDecoration:"none",marginTop:14,background:C.white,borderRadius:11,padding:"12px 14px",display:"flex",alignItems:"center",justifyContent:"space-between",gap:10,flexWrap:"wrap",borderLeft:`4px solid ${ZB.orange}`,boxShadow:"0 1px 3px rgba(0,0,0,0.06)"}}>
         <div>
           <div style={{fontSize:12.5,fontWeight:800,color:ZB.ink}}>Zilbase SM-S</div>
           <div style={{fontSize:10.5,color:C.gray}}>School management system built by Zilbase</div>
         </div>
         <ZilbaseLogo height={22}/>
-      </div>
+      </a>
     </div>
   );
 }
@@ -5800,6 +5879,53 @@ async function htmlDocsToPdfBlob(docs, onProgress, scale=2, quality=0.92) {
   return pdf.output("blob");
 }
 
+// ─── WhatsApp results alerts: one tap per parent, message filled in for you ───
+// Opens WhatsApp with a short results summary (average, grade, position) and the Parent Portal link.
+// While the maintenance-fee lock is on, unpaid students get a message without marks asking the parent to pay on the portal.
+// "Sent" ticks are kept on this phone only.
+function WaResultsAlerts({ rows, form, period, year }) {
+  const key = `sbcc_wa_sent|${form}|${period}|${year}`;
+  const read = () => { try { return JSON.parse(localStorage.getItem(key)||"[]"); } catch { return []; } };
+  const [sent, setSent] = useState(read);
+  useEffect(() => { setSent(read()); }, [key]);
+  const mark = id => setSent(prev => { const nv = prev.includes(id) ? prev : [...prev, id]; try { localStorage.setItem(key, JSON.stringify(nv)); } catch {} return nv; });
+  const reset = () => { if (!window.confirm("Clear the sent ticks for this list?")) return; try { localStorage.removeItem(key); } catch {} setSent([]); };
+  const portal = window.location.origin;
+  const msgFor = r => {
+    const hi = `Good day ${r.st.parent||"Sir/Madam"},`;
+    const tail = `\n\nParent Portal: ${portal}\nSign in with Matricule ${r.st.id} and your 4-digit PIN.\n\n${SCHOOL.name}`;
+    if (r.locked) return `${hi}\n${r.st.name}'s ${period} results (${year}) are ready. The annual maintenance fee has not been paid yet, so the results are locked. You can pay it on the Parent Portal with MTN MoMo or Orange Money to see them.${tail}`;
+    return `${hi}\n${r.st.name}'s ${period} results (${year}) are out.\n\nAverage: ${r.avg.toFixed(2)}/20 (${r.grade})\nPosition: ${r.pos} of ${r.of} in ${form}\n\nSee every subject and the report card on the Parent Portal.${tail}`;
+  };
+  const withPhone = rows.filter(r => r.num);
+  const done = withPhone.filter(r => sent.includes(r.st.id)).length;
+  return (
+    <div style={{background:C.white,borderRadius:10,padding:12,marginBottom:11,boxShadow:"0 1px 3px rgba(0,0,0,0.06)"}}>
+      <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:8,marginBottom:6}}>
+        <div style={{fontWeight:800,color:C.navy,fontSize:13}}>💬 WhatsApp results alerts · {form}</div>
+        {sent.length>0 && <button onClick={reset} style={{background:"none",border:"none",color:C.gray,fontSize:11,cursor:"pointer",textDecoration:"underline"}}>Clear ticks</button>}
+      </div>
+      <div style={{fontSize:10.5,color:C.gray,marginBottom:8}}>Uses the class and period above. Tap Send: WhatsApp opens with the message ready, press Send there, then come back for the next parent. {done}/{withPhone.length} sent.</div>
+      {!rows.length && <Empty text="No student in this class has marks for this period."/>}
+      {rows.map(r => {
+        const isSent = sent.includes(r.st.id);
+        return (
+          <div key={r.st.id} style={{display:"flex",alignItems:"center",gap:8,padding:"7px 0",borderTop:`1px solid ${C.grayLight}`}}>
+            <div style={{flex:1,minWidth:0}}>
+              <div style={{fontSize:12,fontWeight:700,color:C.navy,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{r.st.name}</div>
+              <div style={{fontSize:10.5,color:r.locked?C.red:C.gray}}>{r.locked ? "🔒 Maintenance fee unpaid" : `${r.avg.toFixed(2)}/20 · ${r.pos} of ${r.of}`}{!r.num && " · no valid phone"}</div>
+            </div>
+            {r.num
+              ? <a href={`https://wa.me/${r.num}?text=${encodeURIComponent(msgFor(r))}`} target="_blank" rel="noopener noreferrer" onClick={()=>mark(r.st.id)}
+                  style={{padding:"7px 11px",background:isSent?C.grayBg:"#128C7E",color:isSent?C.gray:C.white,borderRadius:8,fontSize:11.5,fontWeight:700,textDecoration:"none",whiteSpace:"nowrap"}}>{isSent?"✓ Sent":"Send"}</a>
+              : <span style={{fontSize:10.5,color:C.gray}}>Add phone</span>}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 function ReportsPageInner({ ctx }) {
   const { students, marksMap, teachers, attendanceMap, feesMap, settings, saveSetting, remarksMap } = ctx;
   const remTerm = sel0 => sel0.mode==="term" ? sel0.term : "Third Term";
@@ -5872,6 +5998,15 @@ function ReportsPageInner({ ctx }) {
   const modeRows = student ? computeReport(student, env, sel).modeRows : [];
   const lockedStudent = !!student && mfLocked(student.id);
   const periodLabel = student && isF5(student.form) ? sel.f5Assess : sel.mode==="term" ? sel.term : "Annual";
+  // Rows for the WhatsApp results alerts (the class chosen under "Whole class")
+  const waPeriod = isF5(batchForm) ? sel.f5Assess : sel.mode==="term" ? sel.term : "Annual";
+  const waRows = useMemo(() => {
+    const pool = students.filter(s=>s.active && s.form===batchForm && s.reg_status==="registered");
+    const ranked = pool.map(st => { const r = computeReport(st, env, sel); return { st, avg:r.overallAvg, grade:r.overallGrd?.remark||r.overallGrd?.grade||"", locked:mfLocked(st.id), num:waNumber(st.phone) }; })
+      .filter(r => r.avg!==null).sort((a,b)=>b.avg-a.avg);
+    ranked.forEach((r,i) => { r.pos = i>0 && ranked[i-1].avg===r.avg ? ranked[i-1].pos : i+1; r.of = ranked.length; });
+    return ranked.sort((a,b)=>(a.st.name||"").localeCompare(b.st.name||""));
+  }, [students, marksMap, teachers, settings, batchForm, sel, mfPaid, mfActive]);
   const buildPrintHTML = () => (!student || !modeRows.length) ? "" : reportCardDoc(reportCardParts(student, env, sel, conduct), "Report Card – "+student.name);
 
   // One document with every card of a class, alphabetical, one per A4 page
@@ -5987,6 +6122,8 @@ function ReportsPageInner({ ctx }) {
           </div>
         </div>
       </div>
+
+      {!(mfActive && mfPaid===undefined) && <WaResultsAlerts rows={waRows} form={batchForm} period={waPeriod} year={sel.year}/>}
 
       {!sel.studentId && <Empty text="Select a student to preview and print their report card."/>}
 
