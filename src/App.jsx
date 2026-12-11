@@ -282,6 +282,18 @@ const markKey = r => `${r.student_id}-${r.subject}-${r.seq}-${r.acad_year}`;
 async function pushMarkRows(rows, oldScores, who) {
   const { error } = await supabase.from("marks").upsert(rows, { onConflict:"student_id,subject,seq,acad_year" });
   if (error) throw error;
+  // Read the rows back. A write that Supabase accepted but did not store (permissions, wrong project) must not be reported as saved.
+  const ids = [...new Set(rows.map(r=>r.student_id))], subs = [...new Set(rows.map(r=>r.subject))];
+  const seqs = [...new Set(rows.map(r=>r.seq))], years = [...new Set(rows.map(r=>r.acad_year))];
+  const found = new Map();
+  for (let i=0; i<ids.length; i+=100) {
+    const { data, error: readErr } = await supabase.from("marks").select("student_id,subject,seq,acad_year,score")
+      .in("student_id", ids.slice(i,i+100)).in("subject", subs).in("seq", seqs).in("acad_year", years);
+    if (readErr) throw readErr;
+    (data||[]).forEach(r => found.set(markKey(r), Number(r.score)));
+  }
+  const missing = rows.filter(r => found.get(markKey(r)) !== Number(r.score));
+  if (missing.length) throw new Error(`Supabase did not store ${missing.length} of ${rows.length} marks. This is a permission (row-level security) problem: run fix_rls.sql in the Supabase SQL Editor.`);
 }
 // A dead connection can leave a request hanging for minutes. After 12 s treat it as offline and queue the marks
 // (safe: the upload is an upsert, so a late duplicate just writes the same values again).
@@ -290,7 +302,7 @@ async function writeMarkRows(rows, online, who, oldScores) {
   if (!rows.length) return { queued:false };
   const queue = () => { addToOfflineQueue({ type:"marks", data:{ rows, who, oldScores } }); return { queued:true }; };
   if (!online) return queue();
-  try { await withTimeout(pushMarkRows(rows, oldScores, who), 12000); return { queued:false }; }
+  try { await withTimeout(pushMarkRows(rows, oldScores, who), 30000); return { queued:false }; }
   catch(e) { if (/fetch|network|failed to send|load failed/i.test(e?.message||"")) return queue(); throw e; }
 }
 // Last data loaded online, kept on the phone so the app can open and take marks without internet (photos left out to save space)
@@ -970,7 +982,9 @@ function AppMain() {
         supabase.from("class_remarks").select("*"),
       ]);
       setRemarksMap(Object.fromEntries((rm||[]).map(r => [`${r.student_id}|${r.acad_year}|${r.term}`, r])));
-      const settingsObj = Object.fromEntries((ss||[]).map(r => [r.key, typeof r.value==="string" && r.value.includes("Computer Science") ? r.value.replaceAll("Computer Science","Computer Science") : r.value]));
+      // Settings can hold the old subject name too (subject list, Form 5 subjects…), as text or as JSON
+      const renameCS = v => { const raw = typeof v==="string" ? v : JSON.stringify(v ?? null); if (!raw.includes(OLD_CS)) return v; const fixed = raw.replaceAll(OLD_CS, NEW_CS); return typeof v==="string" ? fixed : JSON.parse(fixed); };
+      const settingsObj = Object.fromEntries((ss||[]).map(r => [r.key, renameCS(r.value)]));
       if (ACAD_YEARS.includes(settingsObj.current_year)) ACTIVE_YEAR = settingsObj.current_year;
       if (/^\d{4}-\d{2}-\d{2}$/.test(settingsObj.late_cutoff||"")) LATE_CUTOFF = settingsObj.late_cutoff;
       applySubjectConfig(settingsObj.subject_config);
@@ -3833,10 +3847,11 @@ function MarksPage({ ctx }) {
         if (v===""||v===undefined) continue;
         mk(s.id, seqV, Number(v));
       }
+      if (!rows.length) { alert("Nothing to save. Type at least one mark first."); setSaving(false); return; }
       const res = await writeMarkRows(rows, ctx.isOnline, auth.user.name, {});
       if (res.queued) { ctx.setOfflineQueue(loadOfflineQueue()); ctx.applyQueuedMarks(); alert("No internet. The marks are saved on this phone and will upload by themselves when you are back online."); }
       else await ctx.loadAll(); // refresh all data
-      setSaved(true);
+      setSaved(res.queued ? "queued" : true);
     } catch(e) { alert("Save error: "+e.message); }
     setSaving(false);
   }
@@ -3875,7 +3890,7 @@ function MarksPage({ ctx }) {
         <div style={{padding:"10px 12px",borderBottom:`1px solid ${C.grayLight}`,display:"flex",justifyContent:"space-between",alignItems:"center",gap:8,flexWrap:"wrap"}}>
           <div style={{fontSize:12}}><strong style={{color:C.navy}}>{filter.form}</strong><span style={{color:C.gray,marginLeft:5}}>· {subject} · {seqV} · Coeff {coeff}</span></div>
           <div style={{display:"flex",gap:7,alignItems:"center"}}>
-            {saved && <span style={{fontSize:12,color:C.green,fontWeight:700}}>✓ Saved to Supabase</span>}
+            {saved && <span style={{fontSize:12,color:saved==="queued"?C.gold:C.green,fontWeight:700}}>{saved==="queued"?"⏳ On this phone, not uploaded yet":"✓ Saved to Supabase"}</span>}
             <Btn onClick={saveAll} disabled={saving||blocked}>{saving?"Saving…":blocked?"Locked":"Save Marks"}</Btn>
           </div>
         </div>
