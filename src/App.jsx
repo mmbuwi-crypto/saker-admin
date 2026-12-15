@@ -283,17 +283,28 @@ async function pushMarkRows(rows, oldScores, who) {
   const { error } = await supabase.from("marks").upsert(rows, { onConflict:"student_id,subject,seq,acad_year" });
   if (error) throw error;
   // Read the rows back. A write that Supabase accepted but did not store (permissions, wrong project) must not be reported as saved.
+  // Keys are compared trimmed and case-insensitive, and the check runs twice (1.5 s apart) before it reports a problem,
+  // so a slow read or a harmless difference in spelling is not mistaken for a failed save.
+  const nk = r => [r.student_id, r.subject, r.seq, r.acad_year].map(v => String(v ?? "").trim().toLowerCase()).join("|");
   const ids = [...new Set(rows.map(r=>r.student_id))], subs = [...new Set(rows.map(r=>r.subject))];
   const seqs = [...new Set(rows.map(r=>r.seq))], years = [...new Set(rows.map(r=>r.acad_year))];
-  const found = new Map();
-  for (let i=0; i<ids.length; i+=100) {
-    const { data, error: readErr } = await supabase.from("marks").select("student_id,subject,seq,acad_year,score")
-      .in("student_id", ids.slice(i,i+100)).in("subject", subs).in("seq", seqs).in("acad_year", years);
-    if (readErr) throw readErr;
-    (data||[]).forEach(r => found.set(markKey(r), Number(r.score)));
-  }
-  const missing = rows.filter(r => found.get(markKey(r)) !== Number(r.score));
-  if (missing.length) throw new Error(`Supabase did not store ${missing.length} of ${rows.length} marks. This is a permission (row-level security) problem: run fix_rls.sql in the Supabase SQL Editor.`);
+  const verify = async () => {
+    const found = new Map();
+    for (let i=0; i<ids.length; i+=100) {
+      const { data, error: readErr } = await supabase.from("marks").select("student_id,subject,seq,acad_year,score")
+        .in("student_id", ids.slice(i,i+100)).in("subject", subs).in("seq", seqs).in("acad_year", years);
+      if (readErr) throw readErr;
+      (data||[]).forEach(r => found.set(nk(r), Number(r.score)));
+    }
+    const absent = rows.filter(r => !found.has(nk(r)));
+    const differs = rows.filter(r => found.has(nk(r)) && Math.abs(found.get(nk(r)) - Number(r.score)) > 1e-6); // marks are saved exactly as entered; 1e-6 only ignores float noise
+    return { absent, differs, found };
+  };
+  let v = await verify();
+  if (v.absent.length || v.differs.length) { await new Promise(res => setTimeout(res, 1500)); v = await verify(); }
+  const ex = r => `${r.student_id} / ${r.subject} / ${r.seq}`;
+  if (v.absent.length) throw new Error(`Supabase did not store ${v.absent.length} of ${rows.length} marks (example: ${ex(v.absent[0])}). This is a permission (row-level security) problem: run fix_rls.sql in the Supabase SQL Editor.`);
+  if (v.differs.length) throw new Error(`Supabase stored ${v.differs.length} of ${rows.length} marks with a different value (example: ${ex(v.differs[0])}, sent ${v.differs[0].score}, stored ${v.found.get(nk(v.differs[0]))}). The database is rounding marks. Run this once in the Supabase SQL Editor so marks keep every decimal: alter table marks alter column score type numeric;`);
 }
 // A dead connection can leave a request hanging for minutes. After 12 s treat it as offline and queue the marks
 // (safe: the upload is an upsert, so a late duplicate just writes the same values again).
@@ -4910,7 +4921,7 @@ function certificateDocs(items, year, period) {
     <div class="what">${it.kind==="class"
       ? `for ranking <b>${ordinal(1)}</b> in ${escHtml(it.st.form)} with an average of <b>${it.score.toFixed(2)}/20</b> in ${escHtml(period)}, ${escHtml(year)}.`
       : `for the best performance in <b>${escHtml(it.sub)}</b> in ${escHtml(it.st.form)} with <b>${it.score.toFixed(2)}/20</b> in ${escHtml(period)}, ${escHtml(year)}.`}</div>
-    <div class="sg"><span>Class Teacher</span><span>Principal</span></div>
+    <div class="sg"><span>Class Master</span><span>Principal</span></div>
     <div class="t" style="margin-top:12mm;font-size:10pt;color:#555">Date: ${new Date().toLocaleDateString("en-GB")}</div>
   </div></div></body></html>`);
 }
@@ -5771,7 +5782,7 @@ function reportCardParts(student, env, sel, conduct) {
         const tnP = r.teacher && !/^[?\u2014\u2013-]$/.test(String(r.teacher).trim()) ? r.teacher : "";
         return `<tr><td class="s">${escHtml(r.sub)}</td><td class="t">${escHtml(tnP)}</td>
         <td class="c">${cell("P1")}</td><td class="c">${cell("P2")}</td><td class="c">${cell("P3")}</td>
-        <td class="c b">${Number(sc).toFixed(2)}</td>
+        <td class="c b" style="${g.pass?"":"color:#B91C1C"}">${Number(sc).toFixed(2)}</td>
         <td class="c b" style="color:${col}">${escHtml(g.grade)}</td>
         <td class="c">${r.coeff}</td>
         <td class="c b">${pond!==null?pond.toFixed(1):""}</td>
@@ -5779,7 +5790,7 @@ function reportCardParts(student, env, sel, conduct) {
       }
       const tn  = r.teacher && !/^[?\u2014\u2013-]$/.test(String(r.teacher).trim()) ? r.teacher : "";
       return `<tr><td class="s">${escHtml(r.sub)}</td><td class="t">${escHtml(tn)}</td>
-        <td class="c b">${isGce ? escHtml(g.grade) : sc}</td>
+        <td class="c b" style="${g.pass?"":"color:#B91C1C"}">${isGce ? escHtml(g.grade) : sc}</td>
         <td class="c b" style="color:${col}">${escHtml(g.grade)}</td>
         <td class="c">${r.coeff}</td>
         <td class="c b">${pond!==null?pond.toFixed(1):""}</td>
@@ -5799,13 +5810,13 @@ function reportCardParts(student, env, sel, conduct) {
       const scoreVals = isTerm ? r.termScores : [r.s1,r.s2,r.s3,r.s4,r.s5,r.s6]; // Form 5 uses termScores (3 assessments)
       const scoreCols = scoreVals.map((s,qi)=> (f5 && F5_ASSESSMENTS[qi]===GCE_SEQ)
         ? `<td class="c b" style="color:${gcePassed(s)?"#15803D":"#B91C1C"}">${s!=null?escHtml(gceFromPoints(s)):""}</td>`
-        : `<td class="c">${s!=null?s:""}</td>`).join("");
+        : `<td class="c" style="${s!=null && Number(s)<10 ? "color:#B91C1C;font-weight:700" : ""}">${s!=null?s:""}</td>`).join("");
       const teacherName = r.teacher && !/^[?\u2014\u2013-]$/.test(String(r.teacher).trim()) ? r.teacher : "";
       return `<tr>
         <td class="s">${escHtml(sub)}</td>
         <td class="t">${escHtml(teacherName)}</td>
         ${scoreCols}
-        <td class="c b">${avg!=null?avg.toFixed(1):""}</td>
+        <td class="c b" style="${avg!=null && !pass ? "color:#B91C1C" : ""}">${avg!=null?avg.toFixed(1):""}</td>
         <td class="c">${r.coeff}</td>
         <td class="c b">${pond!==null?pond.toFixed(1):""}</td>
         <td class="c" style="color:${pass?"#15803D":"#B91C1C"};font-weight:700">${avg!=null?escHtml(remark):""}</td>
@@ -5852,7 +5863,7 @@ function reportCardParts(student, env, sel, conduct) {
   @media screen{ html,body{width:210mm;height:297mm} body{padding:8mm} }
   .sheet{width:194mm;height:276mm;display:flex;flex-direction:column;gap:2mm;overflow:hidden;break-inside:avoid;page-break-after:avoid}
   table{width:100%;border-collapse:collapse}
-  .gov{font-size:7.5pt;line-height:1.45;vertical-align:top;width:34%}
+  .gov{font-size:9pt;line-height:1.45;vertical-align:top;width:34%}
   .info td{border:1px solid #1a56a0;padding:0 2mm;height:5.6mm;font-size:8.5pt}
   .mk{table-layout:fixed;border:1px solid #1a56a0}
   .mk th{background:#1a56a0;color:#fff;border:1px solid #fff;height:6.2mm;font-size:7.5pt;text-align:center}
@@ -5870,13 +5881,13 @@ function reportCardParts(student, env, sel, conduct) {
 
   <table><tr>
     <td class="gov"><b>REPUBLIC OF CAMEROON</b><br>Peace – Work – Fatherland<br>Ministry of Secondary Education</td>
-    <td style="text-align:center;vertical-align:middle"><img src="${SCHOOL_LOGO}" alt="${SCHOOL.code}" style="width:19mm;height:19mm;object-fit:contain"></td>
+    <td style="text-align:center;vertical-align:middle"><img src="${SCHOOL_LOGO}" alt="${SCHOOL.code}" style="width:27mm;height:27mm;object-fit:contain"></td>
     <td class="gov" style="text-align:right"><b>REPUBLIQUE DU CAMEROUN</b><br>Paix – Travail – Patrie<br>Ministère De l'Enseignement</td>
   </tr></table>
 
   <div style="background:#1a56a0;color:#fff;text-align:center;padding:2mm 2mm">
-    <div style="font-size:14.5pt;font-weight:900;letter-spacing:.4px">${SCHOOL.nameUpper}</div>
-    <div style="font-size:8pt;margin-top:.5mm;opacity:.9">Motto: ${SCHOOL.motto}</div>
+    <div style="font-size:18pt;font-weight:900;letter-spacing:.4px">${SCHOOL.nameUpper}</div>
+    <div style="font-size:10pt;margin-top:.5mm;opacity:.9">Motto: ${SCHOOL.motto}</div>
   </div>
 
   <div style="text-align:center">
@@ -5926,14 +5937,14 @@ function reportCardParts(student, env, sel, conduct) {
       <td>Fees Owing: ${fill(owingTxt)}</td>
       <td>Next Term Begins: ${fill(nextBegin)}</td>
     </tr><tr>
-      <td colspan="4" class="rem">Class Teacher's Remark: <b>${escHtml(conduct.classTeacherRemark)||blank}</b></td>
+      <td colspan="4" class="rem">Class Master's Remark: <b>${escHtml(conduct.classTeacherRemark)||blank}</b></td>
     </tr><tr>
       <td colspan="4" class="rem">Principal's Remark: <b>${escHtml(conduct.principalRemark)||blank}</b></td>
     </tr>
   </table>
 
   <table class="sig" style="margin-top:2mm"><tr>
-    <td style="width:50%"><div class="line"></div>Class Teacher / Prof. Principal</td>
+    <td style="width:50%"><div class="line"></div>Class Master / Prof. Principal</td>
     <td style="width:50%"><div class="line"></div>Principal's Signature / Stamp</td>
   </tr></table>
 
