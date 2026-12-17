@@ -83,10 +83,13 @@ function f5Grade(settings, score) {
   const pass = ["A","B","C"].includes(grade);
   return { grade, pass, remark: pass ? "Pass" : "Fail" };
 }
+// Forms whose students each choose their own subjects (list stored per student in f5_students)
+const CHOICE_FORMS = ["Form 4","Form 5"];
+const isChoiceForm = form => CHOICE_FORMS.includes(form);
 const f5Students   = settings => parseJSON(settings?.f5_students, {});
 // A Form 5 student with no list saved yet is treated as writing every Form 5 subject
 const f5SubjectsOf = (settings, st) => { const all = subjectsOfStudent(st); const c = f5Students(settings)[st.id]; return c?.subjects?.length ? all.filter(x => c.subjects.includes(x)) : all; };
-const f5Writes     = (settings, st, sub) => isF5(st.form) ? f5SubjectsOf(settings, st).includes(sub) : subjectsOfStudent(st).includes(sub); // only students who take the subject (Arts/Science)
+const f5Writes     = (settings, st, sub) => isChoiceForm(st.form) ? f5SubjectsOf(settings, st).includes(sub) : subjectsOfStudent(st).includes(sub); // only students who take the subject (Arts/Science)
 const f5CandNo     = (settings, st) => f5Students(settings)[st.id]?.candNo || "";
 // Parents choose their child's subjects in the Parent Portal until a closing date set by the admin.
 // Settings: f5_subject_deadline (YYYY-MM-DD), f5_subject_closed ("true" = closed by admin),
@@ -1845,7 +1848,7 @@ function AppMain() {
           {page==="fees"         && ctx.auth.canFees && <FeesPage        ctx={ctx}/>}
           {page==="notices"      && <NoticesPage      ctx={ctx}/>}
           {page==="calendar"     && <CalendarPage     ctx={ctx}/>}
-          {page==="subjectsetup" && <SubjectsPage     ctx={ctx}/>}
+          {page==="subjectsetup" && <><SubjectsPage     ctx={ctx}/><ChoiceSubjectsPanel ctx={ctx} form="Form 4"/></>}
           {page==="streamsetup"  && <StreamsPage      ctx={ctx}/>}
           {page==="maintenance"  && isDeveloper(currentUser.email) && <MaintenancePage  ctx={ctx}/>}
           {page==="timetable"    && <TimetablePage    ctx={ctx}/>}
@@ -2124,8 +2127,8 @@ function ParentPortal({ onBack }) {
 }
 
 // ─── Parent Portal → Form 5 subject selection (open until the admin's closing date) ───
-function ParentF5Subjects({ matricule, pin }) {
-  const all = SUBJECTS_BY_FORM["Form 5"];
+function ParentF5Subjects({ matricule, pin, student }) {
+  const all = subjectsOfStudent(student);   // Form 4 or Form 5 (Arts / Science lists respected)
   const [st, setSt]     = useState(null);   // status from the database
   const [err, setErr]   = useState("");
   const [pick, setPick] = useState([]);
@@ -2159,7 +2162,7 @@ function ParentF5Subjects({ matricule, pin }) {
   }
   if (err) return <div style={box}><div style={{fontSize:13,color:C.red}}>{err}</div></div>;
   if (!st) return <div style={box}><div style={{fontSize:13,color:C.gray}}>Loading…</div></div>;
-  if (!st.applicable) return <div style={box}><div style={{fontSize:13,color:C.gray}}>Subject selection is for Form 5 students only.</div></div>;
+  if (!st.applicable) return <div style={box}><div style={{fontSize:13,color:C.gray}}>Subject selection is for Form 4 and Form 5 students only.</div></div>;
 
   const chosen = all.filter(x => (st.subjects||[]).includes(x));
   if (!st.open) {
@@ -2168,7 +2171,7 @@ function ParentF5Subjects({ matricule, pin }) {
       : `Subject selection closed on ${fmtDate(st.deadline)}.`;
     return (
       <div style={box}>
-        <div style={{fontWeight:800,color:C.navy,fontSize:13,marginBottom:6}}>📚 Form 5 subjects</div>
+        <div style={{fontWeight:800,color:C.navy,fontSize:13,marginBottom:6}}>📚 {student.form} subjects</div>
         <div style={{background:"#FEF2F2",border:"1px solid #FCA5A5",borderRadius:8,padding:"8px 12px",color:C.red,fontSize:12,marginBottom:10}}>🔒 {why} Subjects can no longer be filled or changed here.</div>
         {st.submitted && chosen.length>0
           ? <><div style={{fontSize:12,color:C.gray,marginBottom:4}}>Subjects submitted ({chosen.length}):</div>{chosen.map(x => <div key={x} style={{fontSize:13,color:C.navy,padding:"2px 0"}}>✓ {x}</div>)}</>
@@ -2275,12 +2278,12 @@ function ParentPortalResults({ data, matricule, pin, onBack, onExit }) {
       <div style={{padding:"14px 12px",maxWidth:600,margin:"0 auto"}}>
         <ParentMaintenanceFee matricule={matricule} pin={pin}/>
         <div style={{display:"flex",gap:2,overflowX:"auto",background:C.white,borderRadius:10,padding:3,marginBottom:13,boxShadow:"0 1px 3px rgba(0,0,0,0.06)"}}>
-          {[["marks","📝 Marks"],["attendance","🗓️ Attendance"],["fees","💰 Fees"],["timetable","🕒 Timetable"],["papers","📚 Papers"], ...(f5Student ? [["subjects","📚 Subjects"]] : [])].map(([k,l]) => (
+          {[["marks","📝 Marks"],["attendance","🗓️ Attendance"],["fees","💰 Fees"],["timetable","🕒 Timetable"],["papers","📚 Papers"], ...(isChoiceForm(student.form) ? [["subjects","📚 Subjects"]] : [])].map(([k,l]) => (
             <button key={k} onClick={()=>setTab(k)} style={{flex:"1 0 auto",whiteSpace:"nowrap",padding:"9px 10px",borderRadius:7,border:"none",cursor:"pointer",fontWeight:700,fontSize:12,background:tab===k?C.navy:"transparent",color:tab===k?C.white:C.gray}}>{l}</button>
           ))}
         </div>
 
-        {tab==="subjects" && f5Student && <ParentF5Subjects matricule={matricule} pin={pin}/>}
+        {tab==="subjects" && isChoiceForm(student.form) && <ParentF5Subjects matricule={matricule} pin={pin} student={student}/>}
         {tab==="papers" && <ParentGcePapers matricule={matricule} pin={pin}/>}
         {tab==="timetable" && <ParentTimetable matricule={matricule} pin={pin}/>}
 
@@ -4494,6 +4497,161 @@ function F5SetupPanel({ ctx }) {
   );
 }
 
+// ─── Admin: Form 4 subject choice (same mechanism as Form 5) ───────────────────────────────────
+// Each Form 4 student can write a chosen set of subjects. Parents choose in the Parent Portal until the closing date
+// (shared with Form 5); the admin can also set them here. Only chosen subjects get marks entry, report-card rows and rankings.
+function ChoiceSubjectsPanel({ ctx, form="Form 4" }) {
+  const { students, settings, saveSetting } = ctx;
+  const [busy, setBusy] = useState("");
+  const [open, setOpen] = useState("");
+  const [draft, setDraft] = useState([]);
+  const [bulkSubs, setBulkSubs] = useState([]);
+  const [bulkSel,  setBulkSel]  = useState([]);
+  const [bulkMode, setBulkMode] = useState("replace"); // replace | add | remove
+  const [showMissing, setShowMissing] = useState(false);
+  const all  = SUBJECTS_BY_FORM[form] || [];
+  const pool = students.filter(x => x.active && x.form===form && x.reg_status==="registered").sort((a,b)=>a.name.localeCompare(b.name));
+  const cfg  = f5Students(settings);
+  const win  = f5SubjectWindow(settings);
+  const submittedMap = f5ParentSubmitted(settings);
+  const notSubmitted = pool.filter(x => !submittedMap[x.id]);
+  const nOf  = st => cfg[st.id]?.subjects?.length || 0;
+  const card = { background:C.white, borderRadius:10, padding:12, marginBottom:11, boxShadow:"0 1px 3px rgba(0,0,0,0.06)" };
+
+  async function applyBulk() {
+    if (!bulkSubs.length) { alert("Tick at least one subject."); return; }
+    if (!bulkSel.length)  { alert("Select at least one student."); return; }
+    const verb = bulkMode==="replace" ? "set their subjects to exactly these" : bulkMode==="add" ? "add these subjects to their lists" : "remove these subjects from their lists";
+    if (!window.confirm(`Apply to ${bulkSel.length} student(s) and ${verb}?`)) return;
+    setBusy("bulk");
+    try {
+      const cur = f5Students(settings), next = { ...cur };
+      let skipped = 0;
+      bulkSel.forEach(id => {
+        const st = pool.find(x => x.id===id); if (!st) return;
+        const mine = subjectsOfStudent(st);                      // only subjects of this student's class (Arts / Science)
+        const old  = cur[id] || {};
+        const base = old.subjects?.length ? old.subjects : mine; // no list yet = takes everything
+        let subjects = bulkMode==="replace" ? bulkSubs : bulkMode==="add" ? [...new Set([...base, ...bulkSubs])] : base.filter(x => !bulkSubs.includes(x));
+        subjects = mine.filter(x => subjects.includes(x));
+        if (!subjects.length) { skipped++; return; }
+        next[id] = { subjects, candNo: old.candNo || "" };
+      });
+      await saveSetting("f5_students", JSON.stringify(next));
+      setBulkSel([]);
+      alert(`Done.${skipped ? " "+skipped+" student(s) skipped because they would have no subjects left." : ""}`);
+    } catch(e) { alert("Error: "+(e.message||e)); }
+    setBusy("");
+  }
+  function openStudent(st) {
+    if (open===st.id) { setOpen(""); return; }
+    setDraft(cfg[st.id]?.subjects?.length ? [...cfg[st.id].subjects] : [...subjectsOfStudent(st)]);
+    setOpen(st.id);
+  }
+  async function saveStudent(st) {
+    if (!draft.length) { alert("Tick at least one subject."); return; }
+    setBusy(st.id);
+    try {
+      const old = f5Students(settings)[st.id] || {};
+      await saveSetting("f5_students", JSON.stringify({ ...f5Students(settings), [st.id]: { subjects: draft, candNo: old.candNo || "" } }));
+      setOpen("");
+    } catch(e) { alert("Error: "+(e.message||e)); }
+    setBusy("");
+  }
+
+  return (
+    <div style={{marginTop:14}}>
+      <div style={{fontWeight:900,color:C.navy,fontSize:15,margin:"0 0 8px"}}>🎓 {form} subject choice</div>
+
+      <div style={card}>
+        <div style={{fontWeight:800,color:C.navy,fontSize:13,marginBottom:4}}>Parents choose subjects (Parent Portal)</div>
+        <div style={{fontSize:11,color:C.gray,marginBottom:8}}>Parents of {form} students pick their child's subjects in the Parent Portal. The closing date is the same as Form 5's: set or close it under <b>Form 5 → Setup</b>. You can still edit any student below.</div>
+        <Pill color={win.open?C.green:C.red}>{win.open ? `Open until ${fmtDate(win.deadline)}` : win.reason==="closed_by_admin" ? "Closed by admin" : win.reason==="deadline_passed" ? `Closed (${fmtDate(win.deadline)})` : "Not opened — set a date"}</Pill>
+        <div style={{fontSize:12,color:C.navy,marginTop:9}}>{pool.length-notSubmitted.length} of {pool.length} parents have submitted
+          {notSubmitted.length>0 && <> · <span onClick={()=>setShowMissing(v=>!v)} style={{color:C.navyMid,textDecoration:"underline",cursor:"pointer"}}>{showMissing?"hide":"show"} {notSubmitted.length} not yet</span></>}
+        </div>
+        {showMissing && <div style={{maxHeight:160,overflowY:"auto",border:`1px solid ${C.grayLight}`,borderRadius:8,padding:6,marginTop:6,fontSize:12,color:C.navy}}>{notSubmitted.map(x=><div key={x.id} style={{padding:"2px 0"}}>{x.name}</div>)}</div>}
+        <div style={{fontSize:10.5,color:C.gray,marginTop:8}}>A student who has not chosen yet is counted as taking every subject of the class until a list is saved.</div>
+      </div>
+
+      <div style={card}>
+        <div style={{fontWeight:800,color:C.navy,fontSize:13,marginBottom:4}}>Bulk set subjects</div>
+        <div style={{fontSize:11,color:C.gray,marginBottom:8}}>Tick the subjects, select the students, then apply once.</div>
+        <div style={{display:"flex",alignItems:"center",justifyContent:"space-between"}}>
+          <label style={{...lbl,marginBottom:0}}>Subjects ({bulkSubs.length})</label>
+          <div style={{display:"flex",gap:6}}><SmBtn onClick={()=>setBulkSubs([...all])} color={C.navyMid}>All</SmBtn><SmBtn onClick={()=>setBulkSubs([])} color={C.gray}>None</SmBtn></div>
+        </div>
+        <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:4,marginTop:6}}>
+          {all.map(sub => (
+            <label key={sub} style={{display:"flex",alignItems:"center",gap:6,fontSize:12,color:C.navy}}>
+              <input type="checkbox" checked={bulkSubs.includes(sub)} onChange={e=>setBulkSubs(b=>e.target.checked?[...b,sub]:b.filter(x=>x!==sub))}/>{sub}
+            </label>
+          ))}
+        </div>
+        <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginTop:10}}>
+          <label style={{...lbl,marginBottom:0}}>Students ({bulkSel.length} selected)</label>
+          <div style={{display:"flex",gap:6}}>
+            <SmBtn onClick={()=>setBulkSel(pool.map(x=>x.id))} color={C.navyMid}>All</SmBtn>
+            <SmBtn onClick={()=>setBulkSel(pool.filter(x=>!nOf(x)).map(x=>x.id))} color={C.navyMid}>No list yet</SmBtn>
+            <SmBtn onClick={()=>setBulkSel([])} color={C.gray}>None</SmBtn>
+          </div>
+        </div>
+        <div style={{maxHeight:200,overflowY:"auto",border:`1px solid ${C.grayLight}`,borderRadius:8,padding:6,marginTop:6}}>
+          {!pool.length && <div style={{fontSize:12,color:C.gray}}>No registered {form} students.</div>}
+          {pool.map(st => (
+            <label key={st.id} style={{display:"flex",alignItems:"center",gap:6,fontSize:12,color:C.navy,padding:"3px 0"}}>
+              <input type="checkbox" checked={bulkSel.includes(st.id)} onChange={e=>setBulkSel(b=>e.target.checked?[...b,st.id]:b.filter(x=>x!==st.id))}/>
+              {st.name} <span style={{color:C.gray,fontSize:10}}>({nOf(st) ? nOf(st)+" subjects" : "not set"})</span>
+            </label>
+          ))}
+        </div>
+        <div style={{display:"flex",gap:6,marginTop:10}}>
+          {[["replace","Replace"],["add","Add"],["remove","Remove"]].map(([k,l])=>(
+            <button key={k} onClick={()=>setBulkMode(k)} style={{flex:1,padding:"7px 4px",borderRadius:8,border:`2px solid ${bulkMode===k?C.navy:C.grayLight}`,background:bulkMode===k?C.navy:C.white,color:bulkMode===k?C.white:C.gray,fontWeight:700,fontSize:11.5,cursor:"pointer"}}>{l}</button>
+          ))}
+        </div>
+        <div style={{marginTop:9}}><Btn onClick={applyBulk} disabled={busy==="bulk"}>{busy==="bulk"?"Applying…":`Apply to ${bulkSel.length} student(s)`}</Btn></div>
+      </div>
+
+      <div style={card}>
+        <div style={{fontWeight:800,color:C.navy,fontSize:13,marginBottom:4}}>Subjects of each {form} student</div>
+        <div style={{fontSize:11,color:C.gray,marginBottom:8}}>Tap a student to choose the subjects they take.</div>
+        {!pool.length && <Empty text={`No registered ${form} students.`}/>}
+        {pool.map(st => {
+          const n = nOf(st), mine = subjectsOfStudent(st);
+          return (
+            <div key={st.id} style={{borderTop:`1px solid ${C.grayBg}`,padding:"8px 0"}}>
+              <div onClick={()=>openStudent(st)} style={{display:"flex",justifyContent:"space-between",alignItems:"center",cursor:"pointer",gap:8}}>
+                <div>
+                  <div style={{fontWeight:700,color:C.navy,fontSize:13}}>{st.name}</div>
+                  <div style={{fontSize:10,color:C.gray,fontFamily:"monospace"}}>{st.id}{classLabel(st)!==st.form ? ` · ${classLabel(st)}` : ""}{submittedMap[st.id] ? " · parent submitted" : ""}</div>
+                </div>
+                <div style={{fontSize:11,fontWeight:700,color:n?C.green:C.gold}}>{n ? `${n} subjects` : "not set"}</div>
+              </div>
+              {open===st.id && (
+                <div style={{marginTop:8}}>
+                  <label style={lbl}>Subjects taken ({draft.length})</label>
+                  <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:4}}>
+                    {mine.map(sub => (
+                      <label key={sub} style={{display:"flex",alignItems:"center",gap:6,fontSize:12,color:C.navy}}>
+                        <input type="checkbox" checked={draft.includes(sub)} onChange={e=>setDraft(d=>e.target.checked?[...d,sub]:d.filter(x=>x!==sub))}/>{sub}
+                      </label>
+                    ))}
+                  </div>
+                  <div style={{marginTop:9,display:"flex",gap:8}}>
+                    <Btn onClick={()=>saveStudent(st)} disabled={busy===st.id}>{busy===st.id?"Saving…":"Save"}</Btn>
+                    <SmBtn onClick={()=>setOpen("")} color={C.gray}>Cancel</SmBtn>
+                  </div>
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 const GRADE_PTS = { A:5, B:4, C:3, D:2, E:1, U:0 };
 
 // One row per Form 5 student for the chosen assessment
@@ -5678,8 +5836,8 @@ function computeReport(student, env, sel) {
   const { marksMap, teachers, settings } = env;
   const f5       = isF5(student.form);
   const assess   = sel.f5Assess || F5_ASSESSMENTS[0];
-  // Form 5: only the subjects this student writes; everyone else: the whole form's list
-  const subjects = f5 ? f5SubjectsOf(settings, student) : subjectsOfStudent(student);
+  // Forms 4 and 5: only the subjects this student chose; everyone else: the whole form's list
+  const subjects = isChoiceForm(student.form) ? f5SubjectsOf(settings, student) : subjectsOfStudent(student);
   const termSeqs = f5 ? [assess] : TERM_SEQS[sel.term];
   const isTerm   = sel.mode==="term";
   const getScore = (sub,seq) => marksMap[`${student.id}-${sub}-${seq}-${sel.year}`]?.score ?? null;
@@ -5738,7 +5896,7 @@ function reportCardParts(student, env, sel, conduct) {
     const peerAvgs = peers.map(ps=>{
       let tw=0,tc=0;
       SBC_SUBJECTS.forEach(sub=>{
-        if (f5 && !f5Writes(settings, ps, sub)) return;
+        if (isChoiceForm(student.form) && !f5Writes(settings, ps, sub)) return;
         const seqs = f5
           ? [assess].map(sq=>{ const k=ps.id+"-"+sub+"-"+sq+"-"+sel.year; return marksMap[k]?.score??null; })
           : isTerm
@@ -6427,7 +6585,15 @@ const topBottom = (list, k=3) => {
   const bottom = list.slice(top.length).slice(-k).reverse();
   return { top, bottom };
 };
-const subjectExtremes = (subjects, k=3) => { const { top, bottom } = topBottom(subjects || [], k); return { best:top, worst:bottom }; };
+// Manual Labour and Sport / Physical education are never listed among the BEST subjects (almost every student passes them).
+// They stay eligible for the "last three" list, so a real weakness there is still visible.
+const NON_RANKED_SUBJECT = /manual|sport|physical/i;
+const rankedSubjects = subjects => (subjects || []).filter(x => !NON_RANKED_SUBJECT.test(x.sub));
+const subjectExtremes = (subjects, k=3) => {
+  const all = subjects || [];
+  const { top } = topBottom(rankedSubjects(all), k);
+  return { best:top, worst:all.filter(x => !top.includes(x)).slice(-k).reverse() };
+};
 
 // Top 3 / bottom 3 students and best 3 / last 3 subjects of one class
 function councilRanking(stats, form) {
@@ -6443,7 +6609,7 @@ const packResult = r => ({
   strengths:r.strengths.map(x=>({sub:x.sub,avg:x.avg})),
   weaknesses:r.weaknesses.map(x=>({sub:x.sub,avg:x.avg})),
 });
-const packSubject = (x, all) => ({ sub:x.sub, avg:x.avg, passRate:x.passRate, rank:all.indexOf(x)+1, of:all.length });
+const packSubject = (x, all, best=false) => { const r = best ? rankedSubjects(all) : all; return { sub:x.sub, avg:x.avg, passRate:x.passRate, rank:r.indexOf(x)+1, of:r.length }; };
 
 // Frozen copy of the figures, stored with the meeting so the archive never changes
 function buildCouncilSnapshot(stats, form) {
@@ -6455,7 +6621,7 @@ function buildCouncilSnapshot(stats, form) {
     assessed: list.length,
     atRisk: list.filter(r => r.avg < PASS_MARK || r.failed >= AT_RISK_FAILS).length,
     top: top.map(packResult), bottom: bottom.map(packResult),
-    bestSubjects: bestSubs.map(x => packSubject(x, stats.subjects)),
+    bestSubjects: bestSubs.map(x => packSubject(x, stats.subjects, true)),
     weakSubjects: worstSubs.map(x => packSubject(x, stats.subjects)),
     savedOn: todayStr(),
   };
@@ -6482,8 +6648,8 @@ const studentItems = (list, showClass) => list.map(r => ({
   sub:`${showClass ? classLabel(r.student)+" · " : ""}${r.student.id} · ${r.pos}/${r.of}`,
   note:fmt2(r.avg), color:avgColor(r.avg),
 }));
-const subjectItems = (list, all) => list.map(s => ({
-  key:s.sub, rank:all.indexOf(s)+1, label:s.sub,
+const subjectItems = (list, all, best=false) => list.map(s => ({
+  key:s.sub, rank:(best ? rankedSubjects(all) : all).indexOf(s)+1, label:s.sub,
   sub:`${fmt1(s.passRate)}% pass · ${s.count} students`, note:`${fmt2(s.avg)}/20`, color:avgColor(s.avg),
 }));
 const RankList = ({ title, color, items, empty }) => (
@@ -6783,7 +6949,7 @@ function printSchoolReport(sel, data, mode="print") {
     ${councilStuTable("🏆 Top three students", top.map(packResult), "#15803D")}
     ${councilStuTable("⚠ Bottom three students", bottom.map(packResult), "#B91C1C")}
     <h3>4. Best three and last three subjects of the school</h3>
-    ${councilSubjTable("📚 Best three subjects", best.map(x=>packSubject(x, all)), "#15803D")}
+    ${councilSubjTable("📚 Best three subjects", best.map(x=>packSubject(x, all, true)), "#15803D")}
     ${councilSubjTable("📉 Last three subjects (weakest first)", worst.map(x=>packSubject(x, all)), "#B91C1C")}
     <h3>5. Each class: top and bottom three students, best and last three subjects</h3>
     ${classBlocks || `<div style="color:#6B7280">No marks entered.</div>`}
@@ -7130,7 +7296,7 @@ function ClassCouncilPage({ ctx }) {
           <div style={{fontSize:12.5,fontWeight:800,color:C.red,margin:"12px 0 7px"}}>⚠️ Bottom three students (lowest first)</div>
           {ranking.bottom.length ? ranking.bottom.map(r=><StudentCard key={r.student.id} r={r} accent={C.red}/>) : <div style={{fontSize:12,color:C.gray}}>Class too small for a separate bottom three.</div>}
           <div style={{height:1,background:C.grayLight,margin:"14px 0 10px"}}/>
-          <RankList title={`📚 Best three subjects in ${sel.form}`} color={C.green} items={subjectItems(ranking.bestSubs, stats.subjects)} empty="Not enough subjects with marks yet."/>
+          <RankList title={`📚 Best three subjects in ${sel.form}`} color={C.green} items={subjectItems(ranking.bestSubs, stats.subjects, true)} empty="Not enough subjects with marks yet."/>
           <RankList title={`📉 Last three subjects in ${sel.form} (weakest first)`} color={C.red} items={subjectItems(ranking.worstSubs, stats.subjects)} empty="Too few subjects for a separate last three."/>
           {stats.noMarks>0 && <div style={{fontSize:10.5,color:C.gray,marginTop:6}}>{stats.noMarks} student(s) with no marks this term are not ranked.</div>}
           <div style={{marginTop:10,display:"flex",gap:8,flexWrap:"wrap"}}><SmBtn color={C.navyMid} onClick={()=>setShowFull(v=>!v)}>{showFull?"Hide full class list":"Show full class list"}</SmBtn><SmBtn color={C.green} onClick={()=>printCouncilRankings(sel, stats, ranking)}>🖨️ Print rankings</SmBtn><SmBtn color={C.navyMid} onClick={()=>dlRun(()=>printCouncilRankings(sel, stats, ranking, "pdf"))}>{dlLabel}</SmBtn></div>
@@ -7168,7 +7334,7 @@ function ClassCouncilPage({ ctx }) {
             <div style={{fontSize:13,fontWeight:900,color:C.navy,margin:"6px 0 7px",paddingBottom:4,borderBottom:`2px solid ${C.gold}`}}>Whole school</div>
             <RankList title="🏆 Top three students of the school" color={C.green} items={studentItems(top, true)}/>
             <RankList title="⚠️ Bottom three students of the school (lowest first)" color={C.red} items={studentItems(bottom, true)} empty="Too few students for a separate bottom three."/>
-            <RankList title="📚 Best three subjects of the school" color={C.green} items={subjectItems(best, school.subjects)} empty="Not enough subjects with marks yet."/>
+            <RankList title="📚 Best three subjects of the school" color={C.green} items={subjectItems(best, school.subjects, true)} empty="Not enough subjects with marks yet."/>
             <RankList title="📉 Last three subjects of the school (weakest first)" color={C.red} items={subjectItems(worst, school.subjects)} empty="Too few subjects for a separate last three."/>
 
             <div style={{fontSize:13,fontWeight:900,color:C.navy,margin:"14px 0 7px",paddingBottom:4,borderBottom:`2px solid ${C.gold}`}}>Each class</div>
@@ -7181,7 +7347,7 @@ function ClassCouncilPage({ ctx }) {
                 {c.stats.n>0 && <>
                   <RankList title="🏆 Top three students" color={C.green} items={studentItems(c.top)}/>
                   <RankList title="⚠️ Bottom three students (lowest first)" color={C.red} items={studentItems(c.bottom)} empty="Class too small for a separate bottom three."/>
-                  <RankList title="📚 Best three subjects" color={C.green} items={subjectItems(c.best, c.stats.subjects)} empty="Not enough subjects with marks yet."/>
+                  <RankList title="📚 Best three subjects" color={C.green} items={subjectItems(c.best, c.stats.subjects, true)} empty="Not enough subjects with marks yet."/>
                   <RankList title="📉 Last three subjects (weakest first)" color={C.red} items={subjectItems(c.worst, c.stats.subjects)} empty="Too few subjects for a separate last three."/>
                 </>}
               </div>
