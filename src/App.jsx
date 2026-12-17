@@ -6611,6 +6611,12 @@ const genderPass = list => {
   const g = re => { const l = list.filter(r => re.test(r.student.gender || "")); const p = l.filter(r => r.avg >= PASS_MARK).length; return { n:l.length, passed:p, rate:l.length ? p/l.length*100 : null }; };
   return { boys:g(/^m/i), girls:g(/^f/i) };
 };
+// Sat for the exam, passed, failed (counts and %) for a list of student results
+const passFail = list => {
+  const n = list.length, passed = list.filter(r => r.avg >= PASS_MARK).length, failed = n - passed;
+  return { n, passed, failed, passRate: n ? passed/n*100 : null, failRate: n ? failed/n*100 : null };
+};
+const countPct = (c, p) => p === null ? "—" : `${c} (${fmt1(p)}%)`;
 const genderTxt = g => g && g.n ? `${fmt1(g.rate)}% (${g.passed}/${g.n})` : "—";
 const subjectExtremes = (subjects, k=3) => {
   const all = subjects || [];
@@ -6663,7 +6669,7 @@ function schoolReportData(students, marksMap, forms, year, term) {
     const rk = councilRanking(st, f);
     return { form:f, stats:st, gender:genderPass(rk.list), top:rk.top, bottom:rk.bottom, best:rk.bestSubs, worst:rk.worstSubs };
   });
-  return { school, ranked, top, bottom, best, worst, classes, gender:genderPass(school.assessed) };
+  return { school, ranked, top, bottom, best, worst, classes, gender:genderPass(school.assessed), totals:passFail(school.assessed) };
 }
 
 // Rows for RankList (screen)
@@ -6972,10 +6978,21 @@ function printSchoolReport(sel, data, mode="print") {
     <div>
       ${box("School average", `${fmt2(school.classAvg)}/20`, school.classAvg<PASS_MARK ? "#B91C1C" : "")}
       ${box("Pass rate", `${fmt1(school.passRate)}%`)}
-      ${box("Students ranked", school.n)}
+      ${box("Students who sat the exam", school.n)}
+      ${box("Passed", countPct(data.totals.passed, data.totals.passRate))}
+      ${box("Failed", countPct(data.totals.failed, data.totals.failRate))}
       ${box("Students at risk", school.atRisk.length)}
       ${box("Boys pass rate", genderTxt(data.gender.boys))}${box("Girls pass rate", genderTxt(data.gender.girls))}
     </div>
+    <h3>Total results by class</h3>
+    <table class="grid"><thead><tr><th>Class</th><th style="width:62px">Sat for exam</th><th style="width:50px">Passed</th><th style="width:56px">% Passed</th><th style="width:50px">Failed</th><th style="width:56px">% Failed</th><th style="width:60px">Average /20</th></tr></thead>
+    <tbody>${classes.filter(c => c.stats.n).map(c => { const t = passFail(c.stats.byForm[c.form] || []); return `<tr>
+      <td><strong>${escHtml(c.form)}</strong></td><td style="text-align:center">${t.n}</td><td style="text-align:center">${t.passed}</td><td style="text-align:center">${fmt1(t.passRate)}%</td>
+      <td style="text-align:center;${t.failed ? "color:#B91C1C;font-weight:700" : ""}">${t.failed}</td><td style="text-align:center;${t.failed ? "color:#B91C1C;font-weight:700" : ""}">${fmt1(t.failRate)}%</td>
+      <td style="text-align:center;font-weight:700;${c.stats.classAvg<PASS_MARK ? "color:#B91C1C" : ""}">${fmt2(c.stats.classAvg)}</td></tr>`; }).join("")}
+    <tr style="font-weight:900;background:#e5e5e5"><td>WHOLE SCHOOL</td><td style="text-align:center">${data.totals.n}</td><td style="text-align:center">${data.totals.passed}</td><td style="text-align:center">${fmt1(data.totals.passRate)}%</td>
+      <td style="text-align:center;${data.totals.failed ? "color:#B91C1C" : ""}">${data.totals.failed}</td><td style="text-align:center;${data.totals.failed ? "color:#B91C1C" : ""}">${fmt1(data.totals.failRate)}%</td>
+      <td style="text-align:center;${school.classAvg<PASS_MARK ? "color:#B91C1C" : ""}">${fmt2(school.classAvg)}</td></tr></tbody></table>
     <h3>2. Performance by class</h3>
     <table class="grid"><thead><tr><th>Class</th><th style="width:44px">Ranked</th><th style="width:52px">Average /20</th><th style="width:48px">Pass rate</th><th style="width:66px">Boys pass</th><th style="width:66px">Girls pass</th><th style="width:40px">At risk</th><th>Best subject</th><th>Weakest subject</th><th style="width:92px">Remark</th></tr></thead>
     <tbody>${classRows}</tbody></table>
@@ -7361,11 +7378,11 @@ function ClassCouncilPage({ ctx }) {
 
         {/* ── General school report ── */}
         {tab==="school" && (!schoolData || !schoolData.school.n ? <Empty text={`No marks entered for any class in ${sel.term}, ${sel.year}.`}/> : (() => {
-          const { school, top, bottom, best, worst, classes, gender } = schoolData;
+          const { school, top, bottom, best, worst, classes, gender, totals } = schoolData;
           return (<>
             <div style={{fontSize:11,color:C.gray,marginBottom:8}}>Whole school · {sel.term} · {sel.year}</div>
             <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8,marginBottom:12}}>
-              {[["School average",`${fmt2(school.classAvg)}/20`,avgColor(school.classAvg)],["Pass rate",`${fmt1(school.passRate)}%`,school.passRate>=50?C.green:C.red],["Students ranked",school.n,C.navy],["Students at risk",school.atRisk.length,school.atRisk.length?C.red:C.green],["Boys pass rate",genderTxt(gender.boys),C.navy],["Girls pass rate",genderTxt(gender.girls),C.navy]].map(([l,v,c])=>(
+              {[["School average",`${fmt2(school.classAvg)}/20`,avgColor(school.classAvg)],["School pass rate",`${fmt1(school.passRate)}%`,school.passRate>=50?C.green:C.red],["Sat for exam",school.n,C.navy],["Students at risk",school.atRisk.length,school.atRisk.length?C.red:C.green],["Total passed",countPct(totals.passed,totals.passRate),C.green],["Total failed",countPct(totals.failed,totals.failRate),totals.failed?C.red:C.green],["Boys pass rate",genderTxt(gender.boys),C.navy],["Girls pass rate",genderTxt(gender.girls),C.navy]].map(([l,v,c])=>(
                 <div key={l} style={{background:C.grayBg,borderRadius:9,padding:"8px 6px",textAlign:"center"}}>
                   <div style={{fontSize:9.5,color:C.gray}}>{l}</div><div style={{fontSize:16,fontWeight:900,color:c}}>{v}</div>
                 </div>
@@ -7389,7 +7406,7 @@ function ClassCouncilPage({ ctx }) {
               <div key={c.form} style={{border:`1px solid ${C.grayLight}`,borderRadius:10,padding:"10px 12px",marginBottom:10}}>
                 <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:8,marginBottom:8}}>
                   <div style={{fontSize:13.5,fontWeight:900,color:C.navy}}>{c.form}</div>
-                  <div style={{fontSize:10.5,color:C.gray,textAlign:"right"}}>{c.stats.n ? `avg ${fmt2(c.stats.classAvg)} · ${fmt1(c.stats.passRate)}% pass · ${c.stats.n} ranked` : "no marks yet"}{c.stats.n>0 && <><br/>boys {genderTxt(c.gender.boys)} · girls {genderTxt(c.gender.girls)}<br/><span style={{fontWeight:700,color:remarkForAvg(c.stats.classAvg).red?C.red:C.gray}}>{remarkForAvg(c.stats.classAvg).text}</span></>}</div>
+                  <div style={{fontSize:10.5,color:C.gray,textAlign:"right"}}>{c.stats.n ? `avg ${fmt2(c.stats.classAvg)} · ${c.stats.n} sat · ${passFail(c.stats.byForm[c.form]||[]).passed} passed (${fmt1(c.stats.passRate)}%) · ${passFail(c.stats.byForm[c.form]||[]).failed} failed (${fmt1(100-c.stats.passRate)}%)` : "no marks yet"}{c.stats.n>0 && <><br/>boys {genderTxt(c.gender.boys)} · girls {genderTxt(c.gender.girls)}<br/><span style={{fontWeight:700,color:remarkForAvg(c.stats.classAvg).red?C.red:C.gray}}>{remarkForAvg(c.stats.classAvg).text}</span></>}</div>
                 </div>
                 {c.stats.n>0 && <>
                   <RankList title="🏆 Top three students" color={C.green} items={studentItems(c.top)}/>
