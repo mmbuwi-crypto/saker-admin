@@ -6545,12 +6545,14 @@ function studentTermResult(student, marksMap, year, term) {
 }
 
 // Whole-class (or several classes) statistics for one term
-function classTermStats(students, marksMap, forms, year, term) {
-  const pool = students.filter(s => s.active && s.reg_status==="registered" && forms.includes(s.form));
+// byClass=true: `forms` are class labels ("Form 4 Arts", "Form 4 Science", "Form 2") and students are grouped by their class label
+function classTermStats(students, marksMap, forms, year, term, byClass=false) {
+  const keyOf = st => byClass ? classLabel(st) : st.form;
+  const pool = students.filter(s => s.active && s.reg_status==="registered" && forms.includes(keyOf(s)));
   const all = pool.map(s => studentTermResult(s, marksMap, year, term));
   const assessed = all.filter(r => r.avg !== null);
   const byForm = {};
-  assessed.forEach(r => { (byForm[r.student.form] = byForm[r.student.form] || []).push(r); });
+  assessed.forEach(r => { const k = keyOf(r.student); (byForm[k] = byForm[k] || []).push(r); });
   Object.values(byForm).forEach(list => {
     list.sort((a,b) => b.avg - a.avg);
     list.forEach((r,i) => { r.pos = i+1; r.of = list.length; });
@@ -6584,6 +6586,12 @@ function classTermStats(students, marksMap, forms, year, term) {
 
   return { assessed, n, noMarks: all.length - n, classAvg, passRate, atRisk, subjects, formStats, byForm };
 }
+
+// Classes of the council: a form split into Arts and Science counts as two classes (students of it with no stream stay under the plain form name)
+const councilClassesOf = (forms, students) => forms.flatMap(f =>
+  SUBJECT_CFG.streamForms.includes(f)
+    ? [...STREAMS.map(x => `${f} ${x}`), ...(students.some(s => s.active && s.reg_status==="registered" && s.form===f && classLabel(s)===f) ? [f] : [])]
+    : [f]);
 
 // Top 3 / bottom 3 of any ranked list (never overlap in very small lists).
 // Bottom list is returned weakest first. Used for students AND for subjects.
@@ -6659,13 +6667,13 @@ function buildCouncilSnapshot(stats, form) {
 
 // General report for the whole school: school-wide figures + one block per class
 function schoolReportData(students, marksMap, forms, year, term) {
-  const school = classTermStats(students, marksMap, forms, year, term);
+  const school = classTermStats(students, marksMap, forms, year, term, true);
   // school.assessed is already sorted best → worst; give school-wide positions
   const ranked = school.assessed.map((r,i) => ({ ...r, pos:i+1, of:school.assessed.length }));
   const { top, bottom } = topBottom(ranked);
   const { best, worst } = subjectExtremes(school.subjects);
   const classes = forms.map(f => {
-    const st = classTermStats(students, marksMap, [f], year, term);
+    const st = classTermStats(students, marksMap, [f], year, term, true);
     const rk = councilRanking(st, f);
     return { form:f, stats:st, gender:genderPass(rk.list), top:rk.top, bottom:rk.bottom, best:rk.bestSubs, worst:rk.worstSubs };
   });
@@ -7179,7 +7187,8 @@ function ClassCouncilPage({ ctx }) {
           saveCouncilMeeting, deleteCouncilMeeting, updateDecisionStatus } = ctx;
   const isTeacher  = auth.role==="teacher";
   const teacher    = findTeacher(teachers, auth.user.email);
-  const availForms = (isTeacher ? (teacher?.forms||[]) : FORMS).filter(f => f !== "Form 5"); // Form 5 is exempt from the class council
+  // Form 5 is exempt from the class council; Form 4 (and any form split in Arts / Science) counts as separate Arts and Science classes
+  const availForms = councilClassesOf((isTeacher ? (teacher?.forms||[]) : FORMS).filter(f => f !== "Form 5"), students);
 
   const [sel, setSel]       = useState({ form:availForms[0]||"Form 1", year:ACTIVE_YEAR, term:"First Term" });
   useEffect(() => { if (availForms.length && !availForms.includes(sel.form)) setSel(x => ({ ...x, form:availForms[0] })); }, [availForms.join("|")]);
@@ -7192,7 +7201,7 @@ function ClassCouncilPage({ ctx }) {
   const [actFilter, setActFilter] = useState("open"); // open | all | completed
   const [dl, setDl]     = useState(false);   // true while a PDF is being prepared
 
-  const stats   = useMemo(() => classTermStats(students, marksMap, [sel.form], sel.year, sel.term), [students, marksMap, sel.form, sel.year, sel.term]);
+  const stats   = useMemo(() => classTermStats(students, marksMap, [sel.form], sel.year, sel.term, true), [students, marksMap, sel.form, sel.year, sel.term]);
   const ranking = councilRanking(stats, sel.form);
   const schoolData = useMemo(() => tab==="school" ? schoolReportData(students, marksMap, availForms, sel.year, sel.term) : null,
     [tab, students, marksMap, sel.year, sel.term, availForms.join("|")]);
