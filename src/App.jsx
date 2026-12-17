@@ -5887,8 +5887,13 @@ function reportCardParts(student, env, sel, conduct) {
     const owingTxt  = env.showFees===false ? "" : owing>0 ? owing.toLocaleString()+" FCFA" : "Nil"; // no fee data for admins without fee access
     const nextBegin = settings?.next_term_begins ? fmtDate(settings.next_term_begins) : "";
     const fill = v => v ? "<b>"+escHtml(v)+"</b>" : "________";
+    // Principal's remark: written automatically from the average unless one was typed; red when the average is below 10
+    const prAuto = overallAvg!==null ? remarkForAvg(overallAvg) : { text:"", red:false };
+    const prText = conduct.principalRemark || prAuto.text;
+    const prRed  = overallAvg!==null && overallAvg < PASS_MARK ? ' style="color:#B91C1C"' : "";
 
-    const SBC_SUBJECTS = subjectsOfStudent(student);   // the subjects set for this student's class (Subjects page)
+    // the subjects set for this student's class (Subjects page); Forms 4 and 5: only the subjects this student chose
+    const SBC_SUBJECTS = isChoiceForm(student.form) ? f5SubjectsOf(settings, student) : subjectsOfStudent(student);
     const isTerm = f5 ? true : sel.mode==="term";
 
     // ── Class ranking (same rules as before) ─────────────────────────────────
@@ -6100,7 +6105,7 @@ function reportCardParts(student, env, sel, conduct) {
     </tr><tr>
       <td colspan="4" class="rem">Class Master's Remark: <b>${escHtml(conduct.classTeacherRemark)||blank}</b></td>
     </tr><tr>
-      <td colspan="4" class="rem">Principal's Remark: <b>${escHtml(conduct.principalRemark)||blank}</b></td>
+      <td colspan="4" class="rem">Principal's Remark: <b${prRed}>${escHtml(prText)||blank}</b></td>
     </tr>
   </table>
 
@@ -6235,7 +6240,7 @@ function ReportsPageInner({ ctx }) {
   const [savingNT, setSavingNT] = useState(false);
 
   const student  = students.find(s=>s.id===sel.studentId);
-  const subjects = student ? subjectsOfStudent(student) : [];
+  const subjects = student ? (isChoiceForm(student.form) ? f5SubjectsOf(settings, student) : subjectsOfStudent(student)) : [];
   const termSeqs = TERM_SEQS[sel.term];
 
   // Auto-compute real attendance totals for this student from the Attendance page's data
@@ -6292,7 +6297,9 @@ function ReportsPageInner({ ctx }) {
     setManual(all);
     try { localStorage.setItem(RCM_KEY, JSON.stringify(all)); } catch {}
   };
-  const modeRows = student ? computeReport(student, env, sel).modeRows : [];
+  const modeRep = student ? computeReport(student, env, sel) : null;
+  const modeRows = modeRep ? modeRep.modeRows : [];
+  const autoPrincipal = modeRep && modeRep.overallAvg!==null ? remarkForAvg(modeRep.overallAvg) : null;
   const lockedStudent = !!student && mfLocked(student.id);
   const periodLabel = student && isF5(student.form) ? sel.f5Assess : sel.mode==="term" ? sel.term : "Annual";
   // Rows for the WhatsApp results alerts (the class chosen under "Whole class")
@@ -6456,7 +6463,7 @@ function ReportsPageInner({ ctx }) {
                     </select>
                   </div>
                   <div style={{gridColumn:"1/-1"}}><label style={lbl}>Class Teacher's Remark</label><input style={inp} value={conduct.classTeacherRemark} onChange={e=>setConduct(c=>({...c,classTeacherRemark:e.target.value}))}/></div>
-                  <div style={{gridColumn:"1/-1"}}><label style={lbl}>Principal's Remark</label><input style={inp} value={conduct.principalRemark} onChange={e=>setConduct(c=>({...c,principalRemark:e.target.value}))}/></div>
+                  <div style={{gridColumn:"1/-1"}}><label style={lbl}>Principal's Remark</label><input style={{...inp, ...(autoPrincipal?.red ? {color:C.red,fontWeight:700} : {})}} value={conduct.principalRemark || autoPrincipal?.text || ""} onChange={e=>setConduct(c=>({...c,principalRemark:e.target.value}))}/></div>
                 </div>
               </div>
             )}
@@ -6589,6 +6596,22 @@ const topBottom = (list, k=3) => {
 // They stay eligible for the "last three" list, so a real weakness there is still visible.
 const NON_RANKED_SUBJECT = /manual|sport|physical/i;
 const rankedSubjects = subjects => (subjects || []).filter(x => !NON_RANKED_SUBJECT.test(x.sub));
+// Principal / council remark from an average out of 20 (below 10 is shown in red)
+const remarkForAvg = avg => {
+  if (avg === null || avg === undefined || isNaN(avg)) return { text:"", red:false };
+  if (avg < 8)  return { text:"Failed mark. Risk of repeating", red:true };
+  if (avg < 10) return { text:"Fail mark", red:true };
+  if (avg < 13) return { text:"Average, keep up", red:false };
+  if (avg < 16) return { text:"Very good", red:false };
+  if (avg < 18) return { text:"Excellent", red:false };
+  return { text:"Outstanding", red:false };
+};
+// Pass percentage of boys and of girls in a list of student results
+const genderPass = list => {
+  const g = re => { const l = list.filter(r => re.test(r.student.gender || "")); const p = l.filter(r => r.avg >= PASS_MARK).length; return { n:l.length, passed:p, rate:l.length ? p/l.length*100 : null }; };
+  return { boys:g(/^m/i), girls:g(/^f/i) };
+};
+const genderTxt = g => g && g.n ? `${fmt1(g.rate)}% (${g.passed}/${g.n})` : "—";
 const subjectExtremes = (subjects, k=3) => {
   const all = subjects || [];
   const { top } = topBottom(rankedSubjects(all), k);
@@ -6619,6 +6642,7 @@ function buildCouncilSnapshot(stats, form) {
     classAvg: list.length ? list.reduce((a,r)=>a+r.avg,0)/list.length : null,
     passRate: list.length ? list.filter(r=>r.avg>=PASS_MARK).length/list.length*100 : null,
     assessed: list.length,
+    ...genderPass(list),
     atRisk: list.filter(r => r.avg < PASS_MARK || r.failed >= AT_RISK_FAILS).length,
     top: top.map(packResult), bottom: bottom.map(packResult),
     bestSubjects: bestSubs.map(x => packSubject(x, stats.subjects, true)),
@@ -6637,9 +6661,9 @@ function schoolReportData(students, marksMap, forms, year, term) {
   const classes = forms.map(f => {
     const st = classTermStats(students, marksMap, [f], year, term);
     const rk = councilRanking(st, f);
-    return { form:f, stats:st, top:rk.top, bottom:rk.bottom, best:rk.bestSubs, worst:rk.worstSubs };
+    return { form:f, stats:st, gender:genderPass(rk.list), top:rk.top, bottom:rk.bottom, best:rk.bestSubs, worst:rk.worstSubs };
   });
-  return { school, ranked, top, bottom, best, worst, classes };
+  return { school, ranked, top, bottom, best, worst, classes, gender:genderPass(school.assessed) };
 }
 
 // Rows for RankList (screen)
@@ -6883,78 +6907,88 @@ async function councilDownloadPdf(html, filename) {
 }
 
 // ── Printing helpers shared by the council reports ──
+const wkHtml = list => list.length ? list.map(x => { const t = `${escHtml(x.sub)} (${fmt1(x.avg)})`; return x.avg < PASS_MARK ? `<span style="color:#B91C1C">${t}</span>` : t; }).join(", ") : "—";
+const remarkCell = avg => { const m = remarkForAvg(avg); return `<td style="${m.red ? "color:#B91C1C;font-weight:700" : ""}">${escHtml(m.text)}</td>`; };
+const genderBoxes = snap => {
+  const m = remarkForAvg(snap.classAvg);
+  const bx = (l, v) => `<div class="box"><div style="font-size:9px;color:#444">${l}</div><div style="font-size:15px;font-weight:900">${v}</div></div>`;
+  return (snap.boys ? bx("Boys pass rate", genderTxt(snap.boys)) + bx("Girls pass rate", genderTxt(snap.girls)) : "")
+    + (m.text ? `<div class="box"><div style="font-size:9px;color:#444">Class remark</div><div style="font-size:12px;font-weight:900;${m.red ? "color:#B91C1C" : ""}">${escHtml(m.text)}</div></div>` : "");
+};
 const councilSubjTable = (title, list, color) => `
     <div style="margin:10px 0 4px;font-weight:800;font-size:12px;color:${color}">${title}</div>
     <table class="grid"><thead><tr><th style="width:34px">Rank</th><th>Subject</th><th style="width:62px">Average /20</th><th style="width:56px">Pass rate</th></tr></thead>
     <tbody>${list && list.length ? list.map(s=>`<tr>
       <td style="text-align:center">${s.rank ?? ""}${s.of?`/${s.of}`:""}</td>
       <td><strong>${escHtml(s.sub)}</strong></td>
-      <td style="text-align:center;font-weight:700;color:${s.avg>=PASS_MARK?"#15803D":"#B91C1C"}">${fmt2(s.avg)}</td>
+      <td style="text-align:center;font-weight:700;color:${s.avg>=PASS_MARK?"#000":"#B91C1C"}">${fmt2(s.avg)}</td>
       <td style="text-align:center">${s.passRate===null||s.passRate===undefined?"—":fmt1(s.passRate)+"%"}</td>
-    </tr>`).join("") : `<tr><td colspan="4" style="text-align:center;color:#6B7280">Not enough subjects with marks</td></tr>`}</tbody></table>`;
+    </tr>`).join("") : `<tr><td colspan="4" style="text-align:center;color:#444">Not enough subjects with marks</td></tr>`}</tbody></table>`;
 
 const councilStuTable = (title, list, color) => `
     <div style="margin:10px 0 4px;font-weight:800;font-size:12px;color:${color}">${title}</div>
-    <table class="grid"><thead><tr><th style="width:44px">Position</th><th>Student</th><th style="width:60px">Class</th><th style="width:52px">Average /20</th><th>Strengths</th><th>Weaknesses</th></tr></thead>
+    <table class="grid"><thead><tr><th style="width:44px">Position</th><th>Student</th><th style="width:60px">Class</th><th style="width:52px">Average /20</th><th>Strengths</th><th>Weaknesses</th><th style="width:96px">Remark</th></tr></thead>
     <tbody>${list.length ? list.map(r=>`<tr>
       <td style="text-align:center;font-weight:700">${r.pos}/${r.of}</td>
-      <td><strong>${escHtml(r.name)}</strong><br><span style="color:#6B7280;font-size:9px">${escHtml(r.id)}</span></td>
+      <td><strong>${escHtml(r.name)}</strong><br><span style="color:#444;font-size:9px">${escHtml(r.id)}</span></td>
       <td style="text-align:center">${escHtml(r.cls)}</td>
       <td style="text-align:center;font-weight:700">${fmt2(r.avg)}</td>
-      <td style="color:#15803D">${r.strengths.length ? r.strengths.map(x=>`${escHtml(x.sub)} (${fmt1(x.avg)})`).join(", ") : "—"}</td>
-      <td style="color:#B91C1C">${r.weaknesses.length ? r.weaknesses.map(x=>`${escHtml(x.sub)} (${fmt1(x.avg)})`).join(", ") : "—"}</td>
-    </tr>`).join("") : `<tr><td colspan="6" style="text-align:center;color:#6B7280">No ranked students</td></tr>`}</tbody></table>`;
+      <td style="color:#000">${r.strengths.length ? r.strengths.map(x=>`${escHtml(x.sub)} (${fmt1(x.avg)})`).join(", ") : "—"}</td>
+      <td>${wkHtml(r.weaknesses)}</td>${remarkCell(r.avg)}
+    </tr>`).join("") : `<tr><td colspan="7" style="text-align:center;color:#444">No ranked students</td></tr>`}</tbody></table>`;
 
 // General school report (all classes together + a summary block for every class)
 function printSchoolReport(sel, data, mode="print") {
   const { school, top, bottom, best, worst, classes } = data;
   const all = school.subjects;
-  const nm = r => r ? `<strong>${escHtml(r.student.name)}</strong> <span style="color:#6B7280">${r.pos}/${r.of} · ${fmt2(r.avg)}</span>` : "—";
-  const sb = s => s ? `<strong>${escHtml(s.sub)}</strong> <span style="color:#6B7280">${fmt2(s.avg)}</span>` : "—";
+  const nm = r => r ? `<strong>${escHtml(r.student.name)}</strong> <span style="color:#444">${r.pos}/${r.of} · <span style="${r.avg<PASS_MARK?"color:#B91C1C;font-weight:700":""}">${fmt2(r.avg)}</span></span>` : "—";
+  const sb = s => s ? `<strong>${escHtml(s.sub)}</strong> <span style="color:#444"><span style="${s.avg<PASS_MARK?"color:#B91C1C;font-weight:700":""}">${fmt2(s.avg)}</span></span>` : "—";
   const subCell = s => s ? `${escHtml(s.sub)} (${fmt1(s.avg)})` : "—";
 
   const classRows = classes.map(c => { const s = c.stats; return `<tr>
       <td><strong>${escHtml(c.form)}</strong></td>
       <td style="text-align:center">${s.n}</td>
-      <td style="text-align:center;font-weight:700">${s.n ? fmt2(s.classAvg) : "—"}</td>
+      <td style="text-align:center;font-weight:700;${s.n && s.classAvg<PASS_MARK?"color:#B91C1C":""}">${s.n ? fmt2(s.classAvg) : "—"}</td>
       <td style="text-align:center">${s.n ? fmt1(s.passRate)+"%" : "—"}</td>
-      <td style="text-align:center;color:#B91C1C">${s.n ? s.atRisk.length : "—"}</td>
-      <td style="color:#15803D">${subCell(c.best[0])}</td>
-      <td style="color:#B91C1C">${subCell(c.worst[0])}</td>
+      <td style="text-align:center">${genderTxt(c.gender.boys)}</td><td style="text-align:center">${genderTxt(c.gender.girls)}</td>
+      <td style="text-align:center">${s.n ? s.atRisk.length : "—"}</td>
+      <td style="color:#000">${subCell(c.best[0])}</td>
+      <td${c.worst[0] && c.worst[0].avg<PASS_MARK ? ' style="color:#B91C1C"' : ""}>${subCell(c.worst[0])}</td>${s.n ? remarkCell(s.classAvg) : "<td>—</td>"}
     </tr>`; }).join("");
 
   const classBlocks = classes.filter(c => c.stats.n).map(c => {
     const rows = Math.max(c.top.length, c.bottom.length, c.best.length, c.worst.length, 1);
     const body = Array.from({ length:rows }, (_,i) => `<tr><td>${nm(c.top[i])}</td><td>${nm(c.bottom[i])}</td><td>${sb(c.best[i])}</td><td>${sb(c.worst[i])}</td></tr>`).join("");
     return `<div style="page-break-inside:avoid;margin-top:10px">
-      <div style="font-weight:800;font-size:11.5px;margin-bottom:3px">${escHtml(c.form)} <span style="font-weight:400;color:#6B7280">— average ${fmt2(c.stats.classAvg)}/20 · pass rate ${fmt1(c.stats.passRate)}% · ${c.stats.n} ranked</span></div>
+      <div style="font-weight:800;font-size:11.5px;margin-bottom:3px">${escHtml(c.form)} <span style="font-weight:400;color:#444">— average ${fmt2(c.stats.classAvg)}/20 · pass rate ${fmt1(c.stats.passRate)}% · boys ${genderTxt(c.gender.boys)} · girls ${genderTxt(c.gender.girls)} · ${c.stats.n} ranked</span></div>
       <table class="grid"><thead><tr><th>🏆 Top three students</th><th>⚠ Bottom three students</th><th>📚 Best three subjects</th><th>📉 Last three subjects</th></tr></thead><tbody>${body}</tbody></table>
     </div>`;
   }).join("");
 
-  const box = (l, v, col="") => `<div class="box"><div style="font-size:9px;color:#6B7280">${l}</div><div style="font-size:15px;font-weight:900;${col?`color:${col}`:""}">${v}</div></div>`;
+  const box = (l, v, col="") => `<div class="box"><div style="font-size:9px;color:#444">${l}</div><div style="font-size:15px;font-weight:900;${col?`color:${col}`:""}">${v}</div></div>`;
   const html = `${COUNCIL_PRINT_CSS}<div class="rep">
     ${councilPrintHead("GENERAL SCHOOL REPORT", { form:"Whole school", term:sel.term, year:sel.year }, "Scope")}
     <h3>1. School performance summary</h3>
     <div>
-      ${box("School average", `${fmt2(school.classAvg)}/20`)}
+      ${box("School average", `${fmt2(school.classAvg)}/20`, school.classAvg<PASS_MARK ? "#B91C1C" : "")}
       ${box("Pass rate", `${fmt1(school.passRate)}%`)}
       ${box("Students ranked", school.n)}
-      ${box("Students at risk", school.atRisk.length, "#B91C1C")}
+      ${box("Students at risk", school.atRisk.length)}
+      ${box("Boys pass rate", genderTxt(data.gender.boys))}${box("Girls pass rate", genderTxt(data.gender.girls))}
     </div>
     <h3>2. Performance by class</h3>
-    <table class="grid"><thead><tr><th>Class</th><th style="width:44px">Ranked</th><th style="width:52px">Average /20</th><th style="width:48px">Pass rate</th><th style="width:40px">At risk</th><th>Best subject</th><th>Weakest subject</th></tr></thead>
+    <table class="grid"><thead><tr><th>Class</th><th style="width:44px">Ranked</th><th style="width:52px">Average /20</th><th style="width:48px">Pass rate</th><th style="width:66px">Boys pass</th><th style="width:66px">Girls pass</th><th style="width:40px">At risk</th><th>Best subject</th><th>Weakest subject</th><th style="width:92px">Remark</th></tr></thead>
     <tbody>${classRows}</tbody></table>
     <h3>3. Top three and bottom three students of the school</h3>
-    ${councilStuTable("🏆 Top three students", top.map(packResult), "#15803D")}
-    ${councilStuTable("⚠ Bottom three students", bottom.map(packResult), "#B91C1C")}
+    ${councilStuTable("🏆 Top three students", top.map(packResult), "#000")}
+    ${councilStuTable("⚠ Bottom three students", bottom.map(packResult), "#000")}
     <h3>4. Best three and last three subjects of the school</h3>
-    ${councilSubjTable("📚 Best three subjects", best.map(x=>packSubject(x, all, true)), "#15803D")}
-    ${councilSubjTable("📉 Last three subjects (weakest first)", worst.map(x=>packSubject(x, all)), "#B91C1C")}
+    ${councilSubjTable("📚 Best three subjects", best.map(x=>packSubject(x, all, true)), "#000")}
+    ${councilSubjTable("📉 Last three subjects (weakest first)", worst.map(x=>packSubject(x, all)), "#000")}
     <h3>5. Each class: top and bottom three students, best and last three subjects</h3>
-    ${classBlocks || `<div style="color:#6B7280">No marks entered.</div>`}
+    ${classBlocks || `<div style="color:#444">No marks entered.</div>`}
     ${councilPrintSigs}
-    <div style="margin-top:12px;font-size:8.5px;color:#9ca3af;text-align:center">Printed on ${fmtDate(todayStr())}</div>
+    <div style="margin-top:12px;font-size:8.5px;color:#666;text-align:center">Printed on ${fmtDate(todayStr())}</div>
   </div>`;
   return councilDeliver("sbc-school-report", html, mode, councilFile("School-Report", sel.term, sel.year));
 }
@@ -6963,15 +6997,15 @@ function printSchoolReport(sel, data, mode="print") {
 function printCouncilReport(meeting, decisions, snap, teacherNames=[], mode="print") {
   const stuRow = r => `<tr>
     <td style="text-align:center;font-weight:700">${r.pos}/${r.of}</td>
-    <td><strong>${escHtml(r.name)}</strong><br><span style="color:#6B7280;font-size:9px">${escHtml(r.id)}</span></td>
+    <td><strong>${escHtml(r.name)}</strong><br><span style="color:#444;font-size:9px">${escHtml(r.id)}</span></td>
     <td style="text-align:center;font-weight:700">${fmt2(r.avg)}</td>
-    <td style="color:#15803D">${r.strengths.length ? r.strengths.map(x=>`${escHtml(x.sub)} (${fmt1(x.avg)})`).join(", ") : "—"}</td>
-    <td style="color:#B91C1C">${r.weaknesses.length ? r.weaknesses.map(x=>`${escHtml(x.sub)} (${fmt1(x.avg)})`).join(", ") : "—"}</td>
+    <td style="color:#000">${r.strengths.length ? r.strengths.map(x=>`${escHtml(x.sub)} (${fmt1(x.avg)})`).join(", ") : "—"}</td>
+    <td>${wkHtml(r.weaknesses)}</td>${remarkCell(r.avg)}
   </tr>`;
   const stuTable = (title, list, color) => `
     <div style="margin:12px 0 4px;font-weight:800;font-size:12px;color:${color}">${title}</div>
-    <table class="grid"><thead><tr><th style="width:44px">Position</th><th>Student</th><th style="width:52px">Average /20</th><th>Strengths</th><th>Weaknesses</th></tr></thead>
-    <tbody>${list.length ? list.map(stuRow).join("") : `<tr><td colspan="5" style="text-align:center;color:#6B7280">No ranked students</td></tr>`}</tbody></table>`;
+    <table class="grid"><thead><tr><th style="width:44px">Position</th><th>Student</th><th style="width:52px">Average /20</th><th>Strengths</th><th>Weaknesses</th><th style="width:96px">Remark</th></tr></thead>
+    <tbody>${list.length ? list.map(stuRow).join("") : `<tr><td colspan="6" style="text-align:center;color:#444">No ranked students</td></tr>`}</tbody></table>`;
 
   const statusTxt = s => (DECISION_STATUS[s]||DECISION_STATUS.pending).label;
   const statusCol = s => (DECISION_STATUS[s]||DECISION_STATUS.pending).color;
@@ -6984,19 +7018,19 @@ function printCouncilReport(meeting, decisions, snap, teacherNames=[], mode="pri
   </tr>`).join("");
 
   const html = `<style>
-    .rep{font-family:'Segoe UI',Arial,sans-serif;color:#0D2340;font-size:11px;line-height:1.4}
+    .rep{font-family:'Segoe UI',Arial,sans-serif;color:#000;font-size:11px;line-height:1.4}
     .rep table.grid{width:100%;border-collapse:collapse}
-    .rep table.grid th{background:#0D2340;color:#fff;font-size:9.5px;padding:4px 5px;text-align:left;border:1px solid #0D2340}
-    .rep table.grid td{border:1px solid #cbd5e1;padding:4px 5px;vertical-align:top;font-size:10px}
-    .rep h3{font-size:12px;margin:14px 0 5px;padding-bottom:3px;border-bottom:2px solid #C9962A}
-    .box{display:inline-block;border:1px solid #cbd5e1;border-radius:6px;padding:5px 12px;margin:0 6px 6px 0;text-align:center}
+    .rep table.grid th{background:#e5e5e5;color:#000;font-size:9.5px;padding:4px 5px;text-align:left;border:1px solid #000}
+    .rep table.grid td{border:1px solid #555;padding:4px 5px;vertical-align:top;font-size:10px}
+    .rep h3{font-size:12px;margin:14px 0 5px;padding-bottom:3px;border-bottom:2px solid #000}
+    .box{display:inline-block;border:1px solid #555;border-radius:6px;padding:5px 12px;margin:0 6px 6px 0;text-align:center}
   </style>
   <div class="rep">
-    <div style="text-align:center;border-bottom:3px double #0D2340;padding-bottom:8px">
+    <div style="text-align:center;border-bottom:3px double #000;padding-bottom:8px">
       <img src="${SCHOOL_LOGO}" alt="${SCHOOL.code}" style="width:70px;height:70px;object-fit:contain">
       <div style="font-size:16px;font-weight:900;margin-top:3px">${SCHOOL.nameUpper}</div>
-      <div style="font-size:9px;color:#6B7280">${SCHOOL.placeRegion}</div>
-      <div style="display:inline-block;margin-top:7px;background:#0D2340;color:#fff;padding:3px 18px;border-radius:12px;font-weight:800;font-size:11px;letter-spacing:.5px">CLASS COUNCIL REPORT</div>
+      <div style="font-size:9px;color:#444">${SCHOOL.placeRegion}</div>
+      <div style="display:inline-block;margin-top:7px;border:1.5px solid #000;color:#000;padding:3px 18px;border-radius:12px;font-weight:800;font-size:11px;letter-spacing:.5px">CLASS COUNCIL REPORT</div>
     </div>
 
     <table style="width:100%;margin-top:9px;font-size:11px"><tr>
@@ -7008,33 +7042,34 @@ function printCouncilReport(meeting, decisions, snap, teacherNames=[], mode="pri
 
     <h3>1. Class performance summary</h3>
     <div>
-      <div class="box"><div style="font-size:9px;color:#6B7280">Class average</div><div style="font-size:15px;font-weight:900">${fmt2(snap.classAvg)}/20</div></div>
-      <div class="box"><div style="font-size:9px;color:#6B7280">Pass rate</div><div style="font-size:15px;font-weight:900">${fmt1(snap.passRate)}%</div></div>
-      <div class="box"><div style="font-size:9px;color:#6B7280">Students ranked</div><div style="font-size:15px;font-weight:900">${snap.assessed}</div></div>
-      <div class="box"><div style="font-size:9px;color:#6B7280">Students at risk</div><div style="font-size:15px;font-weight:900;color:#B91C1C">${snap.atRisk}</div></div>
+      <div class="box"><div style="font-size:9px;color:#444">Class average</div><div style="font-size:15px;font-weight:900;${snap.classAvg<PASS_MARK?"color:#B91C1C":""}">${fmt2(snap.classAvg)}/20</div></div>
+      <div class="box"><div style="font-size:9px;color:#444">Pass rate</div><div style="font-size:15px;font-weight:900">${fmt1(snap.passRate)}%</div></div>
+      <div class="box"><div style="font-size:9px;color:#444">Students ranked</div><div style="font-size:15px;font-weight:900">${snap.assessed}</div></div>
+      <div class="box"><div style="font-size:9px;color:#444">Students at risk</div><div style="font-size:15px;font-weight:900">${snap.atRisk}</div></div>
+      ${genderBoxes(snap)}
     </div>
 
     <h3>2. Top and bottom students</h3>
-    ${stuTable("🏆 Top three students", snap.top, "#15803D")}
-    ${stuTable("⚠ Bottom three students", snap.bottom, "#B91C1C")}
+    ${stuTable("🏆 Top three students", snap.top, "#000")}
+    ${stuTable("⚠ Bottom three students", snap.bottom, "#000")}
 
     ${snap.bestSubjects ? `<h3>3. Best and last subjects</h3>
-    ${councilSubjTable("📚 Best three subjects", snap.bestSubjects, "#15803D")}
-    ${councilSubjTable("📉 Last three subjects (weakest first)", snap.weakSubjects||[], "#B91C1C")}` : ""}
+    ${councilSubjTable("📚 Best three subjects", snap.bestSubjects, "#000")}
+    ${councilSubjTable("📉 Last three subjects (weakest first)", snap.weakSubjects||[], "#000")}` : ""}
 
     <h3>${snap.bestSubjects ? 4 : 3}. Meeting record</h3>
     <div style="margin-bottom:5px"><strong>Attendees (${(meeting.attendees||[]).length}):</strong> ${(meeting.attendees||[]).length ? (meeting.attendees||[]).map(escHtml).join(", ") : "—"}</div>
     <div><strong>Discussion:</strong></div>
-    <div style="border:1px solid #cbd5e1;border-radius:5px;padding:7px;min-height:50px;white-space:pre-wrap">${escHtml(meeting.discussion||"—")}</div>
+    <div style="border:1px solid #555;border-radius:5px;padding:7px;min-height:50px;white-space:pre-wrap">${escHtml(meeting.discussion||"—")}</div>
 
     <h3>${snap.bestSubjects ? 5 : 4}. Decisions and follow-up</h3>
-    ${decisions.length ? `<table class="grid"><thead><tr><th style="width:24px">#</th><th>Decision</th><th style="width:100px">Responsible</th><th style="width:62px">Deadline</th><th style="width:70px">Status</th></tr></thead><tbody>${decRows}</tbody></table>` : `<div style="color:#6B7280">No decisions recorded.</div>`}
+    ${decisions.length ? `<table class="grid"><thead><tr><th style="width:24px">#</th><th>Decision</th><th style="width:100px">Responsible</th><th style="width:62px">Deadline</th><th style="width:70px">Status</th></tr></thead><tbody>${decRows}</tbody></table>` : `<div style="color:#444">No decisions recorded.</div>`}
 
     <table style="width:100%;margin-top:34px;font-size:10px"><tr>
-      <td style="width:50%;text-align:center"><div style="border-top:1px solid #0D2340;width:80%;margin:0 auto;padding-top:3px">Class Master / Council Secretary</div></td>
-      <td style="width:50%;text-align:center"><div style="border-top:1px solid #0D2340;width:80%;margin:0 auto;padding-top:3px">Principal</div></td>
+      <td style="width:50%;text-align:center"><div style="border-top:1px solid #000;width:80%;margin:0 auto;padding-top:3px">Class Master / Council Secretary</div></td>
+      <td style="width:50%;text-align:center"><div style="border-top:1px solid #000;width:80%;margin:0 auto;padding-top:3px">Principal</div></td>
     </tr></table>
-    <div style="margin-top:12px;font-size:8.5px;color:#9ca3af;text-align:center">
+    <div style="margin-top:12px;font-size:8.5px;color:#666;text-align:center">
       Ranking figures recorded on ${fmtDate(snap.savedOn||todayStr())} · Decision statuses printed on ${fmtDate(todayStr())} · Archive copy
     </div>
   </div>`;
@@ -7042,26 +7077,26 @@ function printCouncilReport(meeting, decisions, snap, teacherNames=[], mode="pri
 }
 
 const COUNCIL_PRINT_CSS = `<style>
-    .rep{font-family:'Segoe UI',Arial,sans-serif;color:#0D2340;font-size:11px;line-height:1.4}
+    .rep{font-family:'Segoe UI',Arial,sans-serif;color:#000;font-size:11px;line-height:1.4}
     .rep table.grid{width:100%;border-collapse:collapse}
-    .rep table.grid th{background:#0D2340;color:#fff;font-size:9.5px;padding:4px 5px;text-align:left;border:1px solid #0D2340}
-    .rep table.grid td{border:1px solid #cbd5e1;padding:4px 5px;vertical-align:top;font-size:10px}
-    .rep h3{font-size:12px;margin:14px 0 5px;padding-bottom:3px;border-bottom:2px solid #C9962A}
-    .box{display:inline-block;border:1px solid #cbd5e1;border-radius:6px;padding:5px 12px;margin:0 6px 6px 0;text-align:center}
+    .rep table.grid th{background:#e5e5e5;color:#000;font-size:9.5px;padding:4px 5px;text-align:left;border:1px solid #000}
+    .rep table.grid td{border:1px solid #555;padding:4px 5px;vertical-align:top;font-size:10px}
+    .rep h3{font-size:12px;margin:14px 0 5px;padding-bottom:3px;border-bottom:2px solid #000}
+    .box{display:inline-block;border:1px solid #555;border-radius:6px;padding:5px 12px;margin:0 6px 6px 0;text-align:center}
   </style>`;
-const councilPrintHead = (title, sel, label="Class") => `<div style="text-align:center;border-bottom:3px double #0D2340;padding-bottom:8px">
+const councilPrintHead = (title, sel, label="Class") => `<div style="text-align:center;border-bottom:3px double #000;padding-bottom:8px">
       <img src="${SCHOOL_LOGO}" alt="${SCHOOL.code}" style="width:70px;height:70px;object-fit:contain">
       <div style="font-size:16px;font-weight:900;margin-top:3px">${SCHOOL.nameUpper}</div>
-      <div style="font-size:9px;color:#6B7280">${SCHOOL.placeRegion}</div>
-      <div style="display:inline-block;margin-top:7px;background:#0D2340;color:#fff;padding:3px 18px;border-radius:12px;font-weight:800;font-size:11px;letter-spacing:.5px">${title}</div>
+      <div style="font-size:9px;color:#444">${SCHOOL.placeRegion}</div>
+      <div style="display:inline-block;margin-top:7px;border:1.5px solid #000;color:#000;padding:3px 18px;border-radius:12px;font-weight:800;font-size:11px;letter-spacing:.5px">${title}</div>
     </div>
     <table style="width:100%;margin-top:9px;font-size:11px"><tr>
       <td><strong>${label}:</strong> ${escHtml(sel.form)}</td><td><strong>Term:</strong> ${escHtml(sel.term)}</td>
       <td style="text-align:right"><strong>Academic Year:</strong> ${escHtml(sel.year)}</td>
     </tr></table>`;
 const councilPrintSigs = `<table style="width:100%;margin-top:34px;font-size:10px"><tr>
-      <td style="width:50%;text-align:center"><div style="border-top:1px solid #0D2340;width:80%;margin:0 auto;padding-top:3px">Class Master / Council Secretary</div></td>
-      <td style="width:50%;text-align:center"><div style="border-top:1px solid #0D2340;width:80%;margin:0 auto;padding-top:3px">Principal</div></td>
+      <td style="width:50%;text-align:center"><div style="border-top:1px solid #000;width:80%;margin:0 auto;padding-top:3px">Class Master / Council Secretary</div></td>
+      <td style="width:50%;text-align:center"><div style="border-top:1px solid #000;width:80%;margin:0 auto;padding-top:3px">Principal</div></td>
     </tr></table>`;
 
 // Class ranking sheet for the selected class, term and year
@@ -7069,29 +7104,30 @@ function printCouncilRankings(sel, stats, ranking, mode="print") {
   const snap = buildCouncilSnapshot(stats, sel.form);
   const rows = ranking.list.map(r => `<tr>
       <td style="text-align:center;font-weight:700">${r.pos}</td>
-      <td><strong>${escHtml(r.student.name)}</strong><br><span style="color:#6B7280;font-size:9px">${escHtml(r.student.id)}</span></td>
-      <td style="text-align:center;font-weight:700;color:${r.avg>=PASS_MARK?"#15803D":"#B91C1C"}">${fmt2(r.avg)}</td>
-      <td style="color:#15803D">${r.strengths.length ? r.strengths.map(x=>`${escHtml(x.sub)} (${fmt1(x.avg)})`).join(", ") : "—"}</td>
-      <td style="color:#B91C1C">${r.weaknesses.length ? r.weaknesses.map(x=>`${escHtml(x.sub)} (${fmt1(x.avg)})`).join(", ") : "—"}</td>
+      <td><strong>${escHtml(r.student.name)}</strong><br><span style="color:#444;font-size:9px">${escHtml(r.student.id)}</span></td>
+      <td style="text-align:center;font-weight:700;color:${r.avg>=PASS_MARK?"#000":"#B91C1C"}">${fmt2(r.avg)}</td>
+      <td style="color:#000">${r.strengths.length ? r.strengths.map(x=>`${escHtml(x.sub)} (${fmt1(x.avg)})`).join(", ") : "—"}</td>
+      <td>${wkHtml(r.weaknesses)}</td>${remarkCell(r.avg)}
     </tr>`).join("");
   const html = `${COUNCIL_PRINT_CSS}<div class="rep">
     ${councilPrintHead("CLASS COUNCIL — CLASS RANKING", sel)}
     <h3>Class performance summary</h3>
     <div>
-      <div class="box"><div style="font-size:9px;color:#6B7280">Class average</div><div style="font-size:15px;font-weight:900">${fmt2(snap.classAvg)}/20</div></div>
-      <div class="box"><div style="font-size:9px;color:#6B7280">Pass rate</div><div style="font-size:15px;font-weight:900">${fmt1(snap.passRate)}%</div></div>
-      <div class="box"><div style="font-size:9px;color:#6B7280">Students ranked</div><div style="font-size:15px;font-weight:900">${snap.assessed}</div></div>
-      <div class="box"><div style="font-size:9px;color:#6B7280">Students at risk</div><div style="font-size:15px;font-weight:900;color:#B91C1C">${snap.atRisk}</div></div>
+      <div class="box"><div style="font-size:9px;color:#444">Class average</div><div style="font-size:15px;font-weight:900;${snap.classAvg<PASS_MARK?"color:#B91C1C":""}">${fmt2(snap.classAvg)}/20</div></div>
+      <div class="box"><div style="font-size:9px;color:#444">Pass rate</div><div style="font-size:15px;font-weight:900">${fmt1(snap.passRate)}%</div></div>
+      <div class="box"><div style="font-size:9px;color:#444">Students ranked</div><div style="font-size:15px;font-weight:900">${snap.assessed}</div></div>
+      <div class="box"><div style="font-size:9px;color:#444">Students at risk</div><div style="font-size:15px;font-weight:900">${snap.atRisk}</div></div>
+      ${genderBoxes(snap)}
     </div>
     <h3>Best and last subjects</h3>
-    ${councilSubjTable("📚 Best three subjects", snap.bestSubjects, "#15803D")}
-    ${councilSubjTable("📉 Last three subjects (weakest first)", snap.weakSubjects, "#B91C1C")}
+    ${councilSubjTable("📚 Best three subjects", snap.bestSubjects, "#000")}
+    ${councilSubjTable("📉 Last three subjects (weakest first)", snap.weakSubjects, "#000")}
     <h3>Ranking of all students</h3>
-    <table class="grid"><thead><tr><th style="width:36px">Pos.</th><th>Student</th><th style="width:56px">Average /20</th><th>Strengths</th><th>Weaknesses</th></tr></thead>
-    <tbody>${rows || `<tr><td colspan="5" style="text-align:center;color:#6B7280">No ranked students</td></tr>`}</tbody></table>
-    ${stats.noMarks>0 ? `<div style="margin-top:6px;font-size:9px;color:#6B7280">${stats.noMarks} student(s) with no marks this term are not ranked.</div>` : ""}
+    <table class="grid"><thead><tr><th style="width:36px">Pos.</th><th>Student</th><th style="width:56px">Average /20</th><th>Strengths</th><th>Weaknesses</th><th style="width:96px">Remark</th></tr></thead>
+    <tbody>${rows || `<tr><td colspan="6" style="text-align:center;color:#444">No ranked students</td></tr>`}</tbody></table>
+    ${stats.noMarks>0 ? `<div style="margin-top:6px;font-size:9px;color:#444">${stats.noMarks} student(s) with no marks this term are not ranked.</div>` : ""}
     ${councilPrintSigs}
-    <div style="margin-top:12px;font-size:8.5px;color:#9ca3af;text-align:center">Printed on ${fmtDate(todayStr())}</div>
+    <div style="margin-top:12px;font-size:8.5px;color:#666;text-align:center">Printed on ${fmtDate(todayStr())}</div>
   </div>`;
   return councilDeliver("sbc-council-rank", html, mode, councilFile("Council-Ranking", sel.form, sel.term, sel.year));
 }
@@ -7104,7 +7140,7 @@ function printCouncilActions(sel, decisions, filterLabel, mode="print") {
       <td style="text-align:center">${i+1}</td>
       <td>${escHtml(d.decision)}</td>
       <td>${escHtml(d.responsible||"—")}</td>
-      <td style="text-align:center">${d.deadline ? fmtDate(d.deadline) : "—"}${isOverdue(d)?`<br><span style="color:#B91C1C;font-weight:700;font-size:9px">OVERDUE</span>`:""}</td>
+      <td style="text-align:center">${d.deadline ? fmtDate(d.deadline) : "—"}${isOverdue(d)?`<br><span style="font-weight:700;font-size:9px">OVERDUE</span>`:""}</td>
       <td style="text-align:center;font-weight:700;color:${stl.color}">${stl.label}${d.status==="completed"&&d.completed_on?`<br><span style="font-weight:400;font-size:9px">${fmtDate(d.completed_on)}</span>`:""}</td>
       <td style="font-size:9px">${escHtml(d.meeting?.term||"")}<br>${d.meeting?.meeting_date ? fmtDate(d.meeting.meeting_date) : ""}</td>
     </tr>`; }).join("");
@@ -7112,9 +7148,9 @@ function printCouncilActions(sel, decisions, filterLabel, mode="print") {
     ${councilPrintHead("CLASS COUNCIL — DECISIONS AND FOLLOW-UP", { form:sel.form, term:"All terms", year:sel.year })}
     <h3>${escHtml(filterLabel)} decisions (${decisions.length})</h3>
     <table class="grid"><thead><tr><th style="width:24px">#</th><th>Decision</th><th style="width:100px">Responsible</th><th style="width:62px">Deadline</th><th style="width:70px">Status</th><th style="width:62px">From meeting</th></tr></thead>
-    <tbody>${rows || `<tr><td colspan="6" style="text-align:center;color:#6B7280">No decisions</td></tr>`}</tbody></table>
+    <tbody>${rows || `<tr><td colspan="6" style="text-align:center;color:#444">No decisions</td></tr>`}</tbody></table>
     ${councilPrintSigs}
-    <div style="margin-top:12px;font-size:8.5px;color:#9ca3af;text-align:center">Statuses as on ${fmtDate(todayStr())}</div>
+    <div style="margin-top:12px;font-size:8.5px;color:#666;text-align:center">Statuses as on ${fmtDate(todayStr())}</div>
   </div>`;
   return councilDeliver("sbc-council-actions", html, mode, councilFile("Council-Actions", sel.form, sel.year));
 }
@@ -7126,7 +7162,7 @@ function ClassCouncilPage({ ctx }) {
           saveCouncilMeeting, deleteCouncilMeeting, updateDecisionStatus } = ctx;
   const isTeacher  = auth.role==="teacher";
   const teacher    = findTeacher(teachers, auth.user.email);
-  const availForms = isTeacher ? (teacher?.forms||[]) : FORMS;
+  const availForms = (isTeacher ? (teacher?.forms||[]) : FORMS).filter(f => f !== "Form 5"); // Form 5 is exempt from the class council
 
   const [sel, setSel]       = useState({ form:availForms[0]||"Form 1", year:ACTIVE_YEAR, term:"First Term" });
   useEffect(() => { if (availForms.length && !availForms.includes(sel.form)) setSel(x => ({ ...x, form:availForms[0] })); }, [availForms.join("|")]);
@@ -7231,6 +7267,7 @@ function ClassCouncilPage({ ctx }) {
           <div style={{minWidth:0}}>
             <div style={{fontSize:13,fontWeight:800,color:C.navy}}>{r.student.name}</div>
             <div style={{fontSize:10.5,color:C.gray}}>{r.student.id} · Position {r.pos}/{r.of}</div>
+            <div style={{fontSize:10.5,fontWeight:700,color:remarkForAvg(r.avg).red?C.red:C.gray}}>{remarkForAvg(r.avg).text}</div>
           </div>
         </div>
         <div style={{textAlign:"right",flexShrink:0}}>
@@ -7291,6 +7328,16 @@ function ClassCouncilPage({ ctx }) {
               </div>
             ))}
           </div>
+          {(() => { const gp = genderPass(ranking.list), rm = remarkForAvg(stats.classAvg); return (<>
+            <div style={{display:"flex",gap:8,marginBottom:8}}>
+              {[["Boys pass rate",gp.boys],["Girls pass rate",gp.girls]].map(([l,g])=>(
+                <div key={l} style={{flex:1,background:C.grayBg,borderRadius:9,padding:"8px 6px",textAlign:"center"}}>
+                  <div style={{fontSize:9.5,color:C.gray}}>{l}</div><div style={{fontSize:14,fontWeight:900,color:C.navy}}>{genderTxt(g)}</div>
+                </div>
+              ))}
+            </div>
+            <div style={{fontSize:12,fontWeight:700,color:rm.red?C.red:C.navy,marginBottom:12}}>Class remark: {rm.text}</div>
+          </>); })()}
           <div style={{fontSize:12.5,fontWeight:800,color:C.green,margin:"4px 0 7px"}}>🏆 Top three students</div>
           {ranking.top.map(r=><StudentCard key={r.student.id} r={r} accent={C.green}/>)}
           <div style={{fontSize:12.5,fontWeight:800,color:C.red,margin:"12px 0 7px"}}>⚠️ Bottom three students (lowest first)</div>
@@ -7314,11 +7361,11 @@ function ClassCouncilPage({ ctx }) {
 
         {/* ── General school report ── */}
         {tab==="school" && (!schoolData || !schoolData.school.n ? <Empty text={`No marks entered for any class in ${sel.term}, ${sel.year}.`}/> : (() => {
-          const { school, top, bottom, best, worst, classes } = schoolData;
+          const { school, top, bottom, best, worst, classes, gender } = schoolData;
           return (<>
             <div style={{fontSize:11,color:C.gray,marginBottom:8}}>Whole school · {sel.term} · {sel.year}</div>
             <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8,marginBottom:12}}>
-              {[["School average",`${fmt2(school.classAvg)}/20`,avgColor(school.classAvg)],["Pass rate",`${fmt1(school.passRate)}%`,school.passRate>=50?C.green:C.red],["Students ranked",school.n,C.navy],["Students at risk",school.atRisk.length,school.atRisk.length?C.red:C.green]].map(([l,v,c])=>(
+              {[["School average",`${fmt2(school.classAvg)}/20`,avgColor(school.classAvg)],["Pass rate",`${fmt1(school.passRate)}%`,school.passRate>=50?C.green:C.red],["Students ranked",school.n,C.navy],["Students at risk",school.atRisk.length,school.atRisk.length?C.red:C.green],["Boys pass rate",genderTxt(gender.boys),C.navy],["Girls pass rate",genderTxt(gender.girls),C.navy]].map(([l,v,c])=>(
                 <div key={l} style={{background:C.grayBg,borderRadius:9,padding:"8px 6px",textAlign:"center"}}>
                   <div style={{fontSize:9.5,color:C.gray}}>{l}</div><div style={{fontSize:16,fontWeight:900,color:c}}>{v}</div>
                 </div>
@@ -7342,7 +7389,7 @@ function ClassCouncilPage({ ctx }) {
               <div key={c.form} style={{border:`1px solid ${C.grayLight}`,borderRadius:10,padding:"10px 12px",marginBottom:10}}>
                 <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:8,marginBottom:8}}>
                   <div style={{fontSize:13.5,fontWeight:900,color:C.navy}}>{c.form}</div>
-                  <div style={{fontSize:10.5,color:C.gray,textAlign:"right"}}>{c.stats.n ? `avg ${fmt2(c.stats.classAvg)} · ${fmt1(c.stats.passRate)}% pass · ${c.stats.n} ranked` : "no marks yet"}</div>
+                  <div style={{fontSize:10.5,color:C.gray,textAlign:"right"}}>{c.stats.n ? `avg ${fmt2(c.stats.classAvg)} · ${fmt1(c.stats.passRate)}% pass · ${c.stats.n} ranked` : "no marks yet"}{c.stats.n>0 && <><br/>boys {genderTxt(c.gender.boys)} · girls {genderTxt(c.gender.girls)}<br/><span style={{fontWeight:700,color:remarkForAvg(c.stats.classAvg).red?C.red:C.gray}}>{remarkForAvg(c.stats.classAvg).text}</span></>}</div>
                 </div>
                 {c.stats.n>0 && <>
                   <RankList title="🏆 Top three students" color={C.green} items={studentItems(c.top)}/>
