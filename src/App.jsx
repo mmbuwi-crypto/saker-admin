@@ -6599,12 +6599,12 @@ const rankedSubjects = subjects => (subjects || []).filter(x => !NON_RANKED_SUBJ
 // Principal / council remark from an average out of 20 (below 10 is shown in red)
 const remarkForAvg = avg => {
   if (avg === null || avg === undefined || isNaN(avg)) return { text:"", red:false };
-  if (avg < 8)  return { text:"Failed mark. Risk of repeating", red:true };
-  if (avg < 10) return { text:"Fail mark", red:true };
-  if (avg < 13) return { text:"Average, keep up", red:false };
-  if (avg < 16) return { text:"Very good", red:false };
-  if (avg < 18) return { text:"Excellent", red:false };
-  return { text:"Outstanding", red:false };
+  if (avg < 8)  return { text:"Failed, risk of repeating", red:true };
+  if (avg < 10) return { text:"Failed, need improvement", red:true };
+  if (avg < 13) return { text:"Average, need to work harder", red:false };
+  if (avg < 16) return { text:"Very good, keep up", red:false };
+  if (avg < 18) return { text:"Excellent, keep up", red:false };
+  return { text:"Outstanding, keep up", red:false };
 };
 // Pass percentage of boys and of girls in a list of student results
 const genderPass = list => {
