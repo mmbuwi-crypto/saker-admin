@@ -5899,22 +5899,11 @@ function reportCardParts(student, env, sel, conduct) {
 
     // ── Class ranking (same rules as before) ─────────────────────────────────
     const peers = students.filter(s=>s.active&&s.form===student.form&&classLabel(s)===classLabel(student)&&s.reg_status==="registered");
-    const peerAvgs = peers.map(ps=>{
-      let tw=0,tc=0;
-      SBC_SUBJECTS.forEach(sub=>{
-        if (isChoiceForm(student.form) && !f5Writes(settings, ps, sub)) return;
-        const seqs = f5
-          ? [assess].map(sq=>{ const k=ps.id+"-"+sub+"-"+sq+"-"+sel.year; return marksMap[k]?.score??null; })
-          : isTerm
-          ? TERM_SEQS[sel.term].map(sq=>{ const k=ps.id+"-"+sub+"-"+sq+"-"+sel.year; return marksMap[k]?.score??null; })
-          : SEQ_LABELS.map(sq=>{ const k=ps.id+"-"+sub+"-"+sq+"-"+sel.year; return marksMap[k]?.score??null; });
-        const vals=seqs.filter(x=>x!==null);
-        const c=getCoeff(sub);
-        if(vals.length){tw+=vals.reduce((a,b)=>a+Number(b),0)/vals.length*c;tc+=c;}
-      });
-      return{id:ps.id,avg:tc?tw/tc:0};
-    }).sort((a,b)=>b.avg-a.avg);
-    const myRank  = peerAvgs.findIndex(x=>x.id===student.id)+1;
+    // Same calculation as the card itself (saved coefficients, each student's own subjects), so position always matches the average shown
+    const peerAvgs = peers.map(ps=>({ id:ps.id, avg:computeReport(ps, env, sel).overallAvg })).filter(x=>x.avg!==null);
+    const mine    = peerAvgs.find(x=>x.id===student.id);
+    // Equal averages (to 2 decimals, as printed) share the same position
+    const myRank  = mine ? peerAvgs.filter(x=>Number(x.avg.toFixed(2)) > Number(mine.avg.toFixed(2))).length+1 : 0;
     const rankStr = isGce ? "—" : myRank>0 ? myRank+" / "+peers.length : "—";
     const classAvg = peerAvgs.length ? (peerAvgs.reduce((a,x)=>a+x.avg,0)/peerAvgs.length).toFixed(2) : "—";
 
@@ -6529,7 +6518,7 @@ function studentTermResult(student, marksMap, year, term) {
       .map(Number);
     if (!vals.length) return;
     const avg = Math.round(vals.reduce((a,b)=>a+b,0) / vals.length * 100) / 100;   // same 2 decimals as shown
-    const coeff = getCoeff(sub);
+    const coeff = marksMap[`${student.id}-${sub}-SEQ 1-${year}`]?.coeff || getCoeff(sub);   // saved coefficient, as on the card
     rows.push({ sub, avg, coeff });
     tw += avg*coeff; tc += coeff;
   });
