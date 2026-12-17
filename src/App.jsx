@@ -574,6 +574,9 @@ function printPaymentSlip(sub, student) {
   domPrint("sbc-payment-slip", html, "A5 portrait", "7mm");
 }
 
+// School motto printed on report cards (set here so it does not depend on schoolConfig.js)
+const SCHOOL_MOTTO = "Morally Upright and Excellent Education";
+
 // ─── Zilbase branding ─────────────────────────────────────────────────────────
 // Zilbase built this system (Zilbase SM-S). The mark is for the SCREEN only: never add it to report cards,
 // receipts, ID cards, timetables, certificates or any other printed school document. It is also hidden when printing.
@@ -5887,7 +5890,7 @@ function reportCardParts(student, env, sel, conduct) {
 
   <div style="background:#1a56a0;color:#fff;text-align:center;padding:2mm 2mm">
     <div style="font-size:18pt;font-weight:900;letter-spacing:.4px">${SCHOOL.nameUpper}</div>
-    <div style="font-size:10pt;margin-top:.5mm;opacity:.9">Motto: ${SCHOOL.motto}</div>
+    <div style="font-size:10pt;margin-top:.5mm;opacity:.9">Motto: ${SCHOOL_MOTTO}</div>
   </div>
 
   <div style="text-align:center">
@@ -6065,7 +6068,6 @@ function ReportsPageInner({ ctx }) {
   const { students, marksMap, teachers, attendanceMap, feesMap, settings, saveSetting, remarksMap } = ctx;
   const remTerm = sel0 => sel0.mode==="term" ? sel0.term : "Third Term";
   const [sel,     setSel]     = useState({ studentId:"", year:ACTIVE_YEAR, mode:"term", term:"First Term", f5Assess:"Pre Mock" });
-  const [conduct, setConduct] = useState({ present:"", absent:"", late:"", conduct:"Very Good", classTeacherRemark:"", principalRemark:"" });
   const [showC,   setShowC]   = useState(false);
   const [sharing, setSharing] = useState(false);
   const [batchProg, setBatchProg] = useState(null); // null | {done,total}
@@ -6080,18 +6082,6 @@ function ReportsPageInner({ ctx }) {
 
   // Auto-compute real attendance totals for this student from the Attendance page's data
   const attTotals = attendanceTotals(student, attendanceMap);
-
-  // Pre-fill conduct fields with real attendance whenever the selected student changes,
-  // but only if the admin hasn't already typed something for this student
-  useEffect(() => {
-    if (!student) return;
-    setConduct(c => ({
-      ...c,
-      absent: c.absent===""? String(attTotals.absent) : c.absent,
-      present: c.present===""? String(attTotals.present) : c.present,
-      late: c.late===""? String(attTotals.late) : c.late,
-    }));
-  }, [student?.id]);
 
   // The fee administrator already has every fee row in feesMap. Other admins can't read the fees table,
   // so they get just the balances needed for the report cards from a database function.
@@ -6126,10 +6116,24 @@ function ReportsPageInner({ ctx }) {
   const rcFeesMap = ctx.auth.canFees ? feesMap : rcFees;
   const env = { students, marksMap, teachers, feesMap: rcFeesMap || {}, settings, showFees: !!(ctx.auth.canFees || rcFees) };
   const curRem = student ? remarksMap?.[`${student.id}|${sel.year}|${remTerm(sel)}`] : null;
-  useEffect(() => {
+  // Conduct, remarks and attendance typed here belong to ONE student and ONE period (term / annual / Form 5 assessment).
+  // They are kept on this phone (localStorage) and used by the single and whole-class prints.
+  // Anything not typed falls back to the Attendance page totals and the class master's saved remark.
+  const RCM_KEY = "sbcc_rc_manual_v1";
+  const [manual, setManual] = useState(() => { try { return JSON.parse(localStorage.getItem(RCM_KEY) || "{}"); } catch { return {}; } });
+  const periodKeyOf = st => isF5(st.form) ? sel.f5Assess : sel.mode==="term" ? sel.term : "Annual";
+  const manualKeyOf = st => `${st.id}|${sel.year}|${periodKeyOf(st)}`;
+  const conductFor = (st, att, rm) => { const m = manual[manualKeyOf(st)] || {}; return {
+    present: m.present ?? String(att.present), absent: m.absent ?? String(att.absent), late: m.late ?? String(att.late),
+    conduct: m.conduct ?? (rm?.conduct || "Very Good"), classTeacherRemark: m.classTeacherRemark ?? (rm?.remark || ""), principalRemark: m.principalRemark ?? "" }; };
+  const conduct = student ? conductFor(student, attTotals, curRem) : { present:"", absent:"", late:"", conduct:"Very Good", classTeacherRemark:"", principalRemark:"" };
+  const setConduct = fn => {
     if (!student) return;
-    setConduct(c => ({ ...c, conduct: curRem?.conduct || "Very Good", classTeacherRemark: curRem?.remark || "" }));
-  }, [student?.id, sel.year, sel.term, sel.mode, curRem?.conduct, curRem?.remark]);
+    const next = typeof fn === "function" ? fn(conduct) : fn;
+    const all = { ...manual, [manualKeyOf(student)]: next };
+    setManual(all);
+    try { localStorage.setItem(RCM_KEY, JSON.stringify(all)); } catch {}
+  };
   const modeRows = student ? computeReport(student, env, sel).modeRows : [];
   const lockedStudent = !!student && mfLocked(student.id);
   const periodLabel = student && isF5(student.form) ? sel.f5Assess : sel.mode==="term" ? sel.term : "Annual";
@@ -6154,7 +6158,7 @@ function ReportsPageInner({ ctx }) {
       if (!computeReport(s, env, sel).modeRows.length) { skipped++; return; }
       const att = attendanceTotals(s, attendanceMap);
       const rm = remarksMap?.[`${s.id}|${sel.year}|${remTerm(sel)}`];
-      list.push(reportCardParts(s, env, sel, { present:String(att.present), absent:String(att.absent), late:String(att.late), conduct:rm?.conduct||"", classTeacherRemark:rm?.remark||"", principalRemark:"" }));
+      list.push(reportCardParts(s, env, sel, conductFor(s, att, rm)));
     });
     if (!list.length) { alert(locked ? locked+" student(s) in "+batchForm+" are locked because the maintenance fee has not been paid." : "No student in "+batchForm+" has marks for this period."); return; }
     if ((skipped || locked) && !window.confirm((skipped ? skipped+" student(s) have no marks for this period. " : "")+(locked ? locked+" student(s) are locked because the maintenance fee has not been paid. " : "")+"They will be left out. Print "+list.length+" report cards?")) return;
