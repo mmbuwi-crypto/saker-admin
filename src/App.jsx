@@ -4146,6 +4146,7 @@ function MarksPage({ ctx }) {
         }
         const v = local[s.id];
         if (v===""||v===undefined) continue;
+        if (seqV!==GCE_SEQ && (!Number.isFinite(Number(v)) || Number(v)<0 || Number(v)>20)) throw new Error(`${s.name}: the mark must be between 0 and 20`);
         mk(s.id, seqV, Number(v));
       }
       if (!rows.length) { alert("Nothing to save. Type at least one mark first."); setSaving(false); return; }
@@ -4226,12 +4227,12 @@ function MarksPage({ ctx }) {
                         {f5PapersFor(subject).map(pp => (
                           <div key={pp.k} style={{textAlign:"center"}}>
                             <div style={{fontSize:8,color:C.gray}}>P{pp.k.slice(1)} /{pp.max}</div>
-                            <input type="number" min={0} max={pp.max} disabled={blocked} style={{width:44,padding:"5px 2px",border:`1px solid ${C.border}`,borderRadius:7,fontSize:13,fontWeight:700,textAlign:"center",color:C.navy}} value={pv[pp.k] ?? ""} onChange={e=>{const val=e.target.value;setPaperLocal(x=>({...x,[s.id]:{...(x[s.id]||{}),[pp.k]:val}}));setSaved(false);}}/>
+                            <input type="number" min={0} max={pp.max} disabled={blocked} style={{width:44,padding:"5px 2px",border:`1px solid ${C.border}`,borderRadius:7,fontSize:13,fontWeight:700,textAlign:"center",color:C.navy}} value={pv[pp.k] ?? ""} onChange={e=>{const val=e.target.value; if (val!=="" && (Number(val)>pp.max || Number(val)<0)) return; setPaperLocal(x=>({...x,[s.id]:{...(x[s.id]||{}),[pp.k]:val}}));setSaved(false);}}/>
                           </div>
                         ))}
                         <div style={{fontSize:12,fontWeight:800,color:C.navyMid,minWidth:42,textAlign:"center"}}>{v!=="" ? Number(v).toFixed(2) : "—"}</div>
                       </div>
-                    : <input type="number" min={0} max={20} disabled={blocked} style={{width:52,padding:"5px",border:`1px solid ${C.border}`,borderRadius:7,fontSize:14,fontWeight:700,textAlign:"center",color:C.navy}} value={v} onChange={e=>{setLocal(p=>({...p,[s.id]:e.target.value}));setSaved(false);}}/>}
+                    : <input type="number" min={0} max={20} disabled={blocked} style={{width:52,padding:"5px",border:`1px solid ${C.border}`,borderRadius:7,fontSize:14,fontWeight:700,textAlign:"center",color:C.navy}} value={v} onChange={e=>{const t=e.target.value; if (t!=="" && (Number(t)>20 || Number(t)<0)) return; setLocal(p=>({...p,[s.id]:t}));setSaved(false);}}/>}
                 </div>
                 <div style={{textAlign:"center",minWidth:36}}>
                   <div style={{fontSize:9,color:C.gray,marginBottom:2}}>{seqV===GCE_SEQ?"":"×"+coeff}</div>
@@ -6527,7 +6528,7 @@ function studentTermResult(student, marksMap, year, term) {
       .filter(v => v !== null && v !== undefined)
       .map(Number);
     if (!vals.length) return;
-    const avg = vals.reduce((a,b)=>a+b,0) / vals.length;
+    const avg = Math.round(vals.reduce((a,b)=>a+b,0) / vals.length * 100) / 100;   // same 2 decimals as shown
     const coeff = getCoeff(sub);
     rows.push({ sub, avg, coeff });
     tw += avg*coeff; tc += coeff;
@@ -6536,7 +6537,7 @@ function studentTermResult(student, marksMap, year, term) {
   const n = rows.length >= 2 ? Math.min(3, Math.floor(rows.length/2)) : rows.length;
   return {
     student,
-    avg: tc ? tw/tc : null,
+    avg: tc ? Math.round(tw/tc*100)/100 : null,
     rows,
     failed: rows.filter(r => r.avg < PASS_MARK).length,
     strengths:  sorted.slice(0, n),
@@ -6560,7 +6561,7 @@ function classTermStats(students, marksMap, forms, year, term, byClass=false) {
   assessed.sort((a,b) => b.avg - a.avg);
 
   const n = assessed.length;
-  const classAvg = n ? assessed.reduce((a,r)=>a+r.avg,0)/n : null;
+  const classAvg = n ? Math.round(assessed.reduce((a,r)=>a+r.avg,0)/n*100)/100 : null;
   const passRate = n ? assessed.filter(r=>r.avg>=PASS_MARK).length / n * 100 : null;
 
   const atRisk = assessed
@@ -6607,6 +6608,7 @@ const rankedSubjects = subjects => (subjects || []).filter(x => !NON_RANKED_SUBJ
 // Principal / council remark from an average out of 20 (below 10 is shown in red)
 const remarkForAvg = avg => {
   if (avg === null || avg === undefined || isNaN(avg)) return { text:"", red:false };
+  avg = Math.round(avg * 100) / 100;   // judged on the number as it is shown (2 decimals)
   if (avg < 8)  return { text:"Failed, risk of repeating", red:true };
   if (avg < 10) return { text:"Failed, need improvement", red:true };
   if (avg < 13) return { text:"Average, need to work harder", red:false };
