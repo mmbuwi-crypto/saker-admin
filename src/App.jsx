@@ -4158,9 +4158,101 @@ function MarksPage({ ctx }) {
     setSaving(false);
   }
 
+  // ── Excel offline sheet: download the class list, and upload the marks typed in the school's Excel macro file ──
+  const xlInputRef = useRef(null);
+  const [pwAsk, setPwAsk] = useState(null);   // null = closed, string = password being typed
+  const sha256hex = async str => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(str)))].map(x=>x.toString(16).padStart(2,"0")).join("");
+  // The Excel file is made for the signed-in user only: their classes, their subjects, and a salted password check so Excel asks for the same login
+  async function downloadExcelFile() {
+    if (isTeacher) return;   // administrator only
+    setSaving(true);
+    try {
+      const pw = pwAsk || "";
+      if (!pw) throw new Error("Type your password.");
+      if (!(window.crypto && window.crypto.subtle)) throw new Error("This browser cannot make the Excel file. Use Chrome or Edge on https.");
+      if (ctx.isOnline) {
+        const { error } = await supabase.auth.signInWithPassword({ email:auth.user.email, password:pw });
+        if (error) throw new Error("Wrong password.");
+      } else if (OFFLINE_PW_MEM===null || OFFLINE_PW_MEM!==pw) throw new Error("Wrong password, or connect to the internet once so it can be checked.");
+      const forms = (isTeacher ? (teacher?.forms||[]) : FORMS).filter(f => !isF5(f) && SUBJECTS_BY_FORM[f]);
+      if (!forms.length) throw new Error("No Form 1-4 classes are assigned to your login.");
+      const subjRows = [];
+      forms.forEach(f => (isTeacher ? teacherSubjectsIn(teacher, f).filter(x=>SUBJECTS_BY_FORM[f].includes(x)) : SUBJECTS_BY_FORM[f]).forEach(x => subjRows.push({ Form:f, Subject:x })));
+      if (!subjRows.length) throw new Error("No subjects are assigned to your login.");
+      const rosterRows = [];
+      FORMS.forEach(f => students.filter(st => st.active && st.reg_status==="registered" && st.form===f).forEach(st => rosterRows.push({ Form:f, Matricule:st.id, Name:st.name })));
+      const bytes = crypto.getRandomValues(new Uint8Array(16));
+      const salt = [...bytes].map(x=>x.toString(16).padStart(2,"0")).join(""), ITER = 2000;
+      let h = await sha256hex(salt + ":" + pw);
+      for (let i=2; i<=ITER; i++) h = await sha256hex(h + ":" + salt + ":" + pw);
+      const until = new Date(Date.now() + OFFLINE_LOGIN_DAYS*86400000).toISOString().slice(0,10);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet([{ email:String(auth.user.email).trim().toLowerCase(), name:auth.user.name, role:isTeacher?"teacher":"admin", salt, hash:h, iterations:ITER, valid_until:until }]), "Access");
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rosterRows.length ? rosterRows : [{ Form:"", Matricule:"", Name:"" }]), "Roster");
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(subjRows), "Subjects");
+      XLSX.writeFile(wb, `${SCHOOL.code}-ExcelFile-${todayStr()}.xlsx`);
+      setPwAsk(null);
+    } catch(err) { alert(err.message); }
+    setSaving(false);
+  }
+  async function importExcelMarks(e) {
+    const file = e.target.files?.[0]; e.target.value = "";
+    if (!file || isTeacher) return;   // administrator only
+    setSaving(true);
+    try {
+      const wb = XLSX.read(await file.arrayBuffer(), { type:"array" });
+      const ws = wb.Sheets["Upload"] || wb.Sheets[wb.SheetNames[0]];
+      const data = XLSX.utils.sheet_to_json(ws, { defval:"" }).map(r => { const o = {}; Object.keys(r).forEach(k => { o[String(k).trim().toLowerCase()] = r[k]; }); return o; });
+      if (!data.length) throw new Error("The file has no rows. Use the file made by the Export button of the Excel marks sheet.");
+      const by = String(data[0].exported_by ?? "").trim().toLowerCase();
+      if (isTeacher && by !== String(auth.user.email).trim().toLowerCase()) throw new Error(`This file was made with ${by ? by : "an unknown login"}. Make the Excel file with your own login (Excel file button), then export again.`);
+      const effTeacher = isTeacher ? teacher : (by ? findTeacher(teachers, by) : null);
+      const byId = new Map(students.map(s => [String(s.id).trim().toUpperCase(), s]));
+      const keep = new Map(), bad = [];
+      data.forEach((r, i) => {
+        const line = i + 2, id = String(r.student_id ?? "").trim().toUpperCase();
+        const st = byId.get(id);
+        if (!st || !st.active || st.reg_status!=="registered") { bad.push(`Line ${line}: matricule "${r.student_id}" not found`); return; }
+        const seq = String(r.seq ?? "").trim().toUpperCase(), year = String(r.acad_year ?? "").trim();
+        if (!SEQ_LABELS.includes(seq)) { bad.push(`Line ${line}: sequence "${r.seq}" not valid`); return; }
+        if (!ACAD_YEARS.includes(year)) { bad.push(`Line ${line}: academic year "${r.acad_year}" not valid`); return; }
+        const sub = (subjectsOfStudent(st).find(x => x.trim().toLowerCase()===String(r.subject ?? "").trim().toLowerCase()));
+        if (!sub) { bad.push(`Line ${line}: ${st.name} does not take "${r.subject}"`); return; }
+        if (isTeacher) {
+          if (!(teacher?.forms||[]).includes(st.form) || !teacherSubjectsIn(teacher, st.form).includes(sub)) { bad.push(`Line ${line}: ${sub} in ${st.form} is not assigned to you`); return; }
+          if (lockStatus(st.form, seq, year, markDeadlines, markUnlocks).locked) { bad.push(`Line ${line}: ${seq} for ${st.form} is closed`); return; }
+        }
+        const raw = r.score, score = Number(raw);
+        if (raw==="" || !Number.isFinite(score) || score<0 || score>20) { bad.push(`Line ${line}: ${st.name} mark "${raw}" must be 0 to 20`); return; }
+        const coeffN = Number(r.coeff) || getCoeff(sub);
+        keep.set(`${st.id}|${sub}|${seq}|${year}`, { student_id:st.id, subject:sub, seq, acad_year:year, score, coeff:coeffN, teacher_id:effTeacher?.id||null });
+      });
+      const rows = [...keep.values()];
+      if (!rows.length) throw new Error("No valid marks found.\n\n" + bad.slice(0,8).join("\n"));
+      const what = [...new Set(rows.map(r => `${r.subject} · ${r.seq}`))].join(", ");
+      const msg = `${rows.length} marks ready to upload (${what}).` + (bad.length ? `\n\n${bad.length} rows skipped:\n${bad.slice(0,8).join("\n")}${bad.length>8?"\n…":""}` : "") + "\n\nUpload now?";
+      if (!window.confirm(msg)) { setSaving(false); return; }
+      const res = await writeMarkRows(rows, ctx.isOnline, auth.user.name, {});
+      if (res.queued) { ctx.setOfflineQueue(loadOfflineQueue()); ctx.applyQueuedMarks(); alert("No internet. The marks are saved on this phone and will upload by themselves when you are back online."); }
+      else { await ctx.loadAll(); alert(`✓ ${rows.length} marks uploaded.`); }
+    } catch(err) { alert("Excel import: " + err.message); }
+    setSaving(false);
+  }
+
   return (
     <div>
       {isTeacher && <TeacherSetupNotice teacher={teacher} email={auth.user.email} needSubjects/>}
+      {pwAsk!==null && (
+        <div style={{background:"#eff6ff",border:"1px solid #93c5fd",borderRadius:10,padding:12,marginBottom:11}}>
+          <div style={{fontSize:12.5,color:C.navy,fontWeight:700,marginBottom:6}}>📋 Excel file for {auth.user.email}</div>
+          <div style={{fontSize:11.5,color:C.gray,marginBottom:8}}>It holds only the classes and subjects of your login. In Excel you will sign in with this same email and password. Type your password to make it.</div>
+          <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
+            <input type="password" autoComplete="current-password" placeholder="Your password" style={{...inp,flex:1,minWidth:150}} value={pwAsk} onChange={e=>setPwAsk(e.target.value)}/>
+            <Btn onClick={downloadExcelFile} disabled={saving}>{saving?"Making…":"Download"}</Btn>
+            <Btn outline onClick={()=>setPwAsk(null)}>Cancel</Btn>
+          </div>
+        </div>
+      )}
       {(lock.deadline || gceAdminOnly) && (
         <div style={{background:blocked?"#fef2f2":"#fffbeb",border:`1px solid ${blocked?"#fca5a5":"#fde68a"}`,borderRadius:8,padding:"8px 12px",marginBottom:11,fontSize:12,fontWeight:600,color:blocked?C.red:"#92400e"}}>
           {gceAdminOnly ? "🔒 GCE grades are entered by the administrator only."
@@ -4193,6 +4285,11 @@ function MarksPage({ ctx }) {
           <div style={{fontSize:12}}><strong style={{color:C.navy}}>{filter.form}</strong><span style={{color:C.gray,marginLeft:5}}>· {subject} · {seqV} · Coeff {coeff}</span></div>
           <div style={{display:"flex",gap:7,alignItems:"center"}}>
             {saved && <span style={{fontSize:12,color:saved==="queued"?C.gold:C.green,fontWeight:700}}>{saved==="queued"?"⏳ On this phone, not uploaded yet":"✓ Saved to Supabase"}</span>}
+            {!isTeacher && <>
+            <input ref={xlInputRef} type="file" accept=".xlsx,.xls" onChange={importExcelMarks} style={{display:"none"}}/>
+            <Btn onClick={()=>setPwAsk("")}>📋 Excel file</Btn>
+            <Btn onClick={()=>xlInputRef.current?.click()} disabled={saving}>📥 Import Excel</Btn>
+            </>}
             <Btn onClick={saveAll} disabled={saving||blocked}>{saving?"Saving…":blocked?"Locked":"Save Marks"}</Btn>
           </div>
         </div>
@@ -5542,6 +5639,7 @@ function ClassRemarksPage({ ctx }) {
   const [local, setLocal] = useState({});
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
+  const remFileRef = useRef(null);
   useEffect(() => { if (myForms.length && !myForms.includes(sel.form)) setSel(x => ({ ...x, form:myForms[0] })); }, [myForms.join("|")]);
 
   const pool = students.filter(s => s.active && s.reg_status==="registered" && s.form===sel.form);
@@ -5568,6 +5666,39 @@ function ClassRemarksPage({ ctx }) {
     catch(e) { alert("Save error: "+e.message+"\n\nHave you run migration3.sql in Supabase?"); }
     setSaving(false);
   }
+  // Administrator only: upload the conduct and remarks typed in the school's Excel sheet
+  async function importRemarksExcel(e) {
+    const file = e.target.files?.[0]; e.target.value = "";
+    if (!file || isTeacher) return;
+    setSaving(true);
+    try {
+      const wb = XLSX.read(await file.arrayBuffer(), { type:"array" });
+      const ws = wb.Sheets["Upload"] || wb.Sheets[wb.SheetNames[0]];
+      const data = XLSX.utils.sheet_to_json(ws, { defval:"" }).map(r => { const o = {}; Object.keys(r).forEach(k => { o[String(k).trim().toLowerCase()] = r[k]; }); return o; });
+      if (!data.length) throw new Error("The file has no rows. Use the file made by the Export button of the Excel Remarks sheet.");
+      const byId = new Map(students.map(x => [String(x.id).trim().toUpperCase(), x]));
+      const keep = new Map(), bad = [];
+      data.forEach((r, i) => {
+        const line = i + 2, st = byId.get(String(r.student_id ?? "").trim().toUpperCase());
+        const year = String(r.acad_year ?? "").trim(), term = String(r.term ?? "").trim();
+        const conduct = CONDUCT_OPTIONS.find(o => o.toLowerCase()===String(r.conduct ?? "").trim().toLowerCase()) || "";
+        const remark = String(r.remark ?? "").trim();
+        if (!st || !st.active || st.reg_status!=="registered") { bad.push(`Line ${line}: matricule "${r.student_id}" not found`); return; }
+        if (!ACAD_YEARS.includes(year)) { bad.push(`Line ${line}: academic year "${r.acad_year}" not valid`); return; }
+        if (!TERMS.includes(term)) { bad.push(`Line ${line}: term "${r.term}" not valid`); return; }
+        if (String(r.conduct ?? "").trim() && !conduct) { bad.push(`Line ${line}: conduct "${r.conduct}" not valid`); return; }
+        if (!conduct && !remark) return;
+        keep.set(`${st.id}|${year}|${term}`, { student_id:st.id, acad_year:year, term, conduct:conduct||null, remark:remark||null });
+      });
+      const rows = [...keep.values()];
+      if (!rows.length) throw new Error("No valid remarks found.\n\n" + bad.slice(0,8).join("\n"));
+      const msg = `${rows.length} remarks ready to upload (${[...new Set(rows.map(r => r.term + " " + r.acad_year))].join(", ")}).` + (bad.length ? `\n\n${bad.length} rows skipped:\n${bad.slice(0,8).join("\n")}${bad.length>8?"\n…":""}` : "") + "\n\nUpload now?";
+      if (!window.confirm(msg)) { setSaving(false); return; }
+      await saveRemarks(rows);
+      alert(`✓ ${rows.length} remarks uploaded.`);
+    } catch(err) { alert("Excel import: " + err.message); }
+    setSaving(false);
+  }
   const done = pool.filter(s => local[s.id]?.remark?.trim()).length;
 
   return (
@@ -5589,6 +5720,7 @@ function ClassRemarksPage({ ctx }) {
         <span style={{fontSize:12,color:C.gray}}>{done}/{pool.length} remarks written</span>
         <div style={{display:"flex",gap:8,alignItems:"center"}}>
           {saved && <span style={{fontSize:12,color:C.green,fontWeight:700}}>✓ Saved</span>}
+          {!isTeacher && <><input ref={remFileRef} type="file" accept=".xlsx,.xls" onChange={importRemarksExcel} style={{display:"none"}}/><Btn outline onClick={()=>remFileRef.current?.click()} disabled={saving}>📥 Import Excel</Btn></>}
           <Btn onClick={saveAll} disabled={saving}>{saving?"Saving…":"Save all"}</Btn>
         </div>
       </div>
@@ -5627,6 +5759,7 @@ function AttendancePage({ ctx }) {
   const [local, setLocal] = useState({}); // studentId → status
   const [saving,setSaving]= useState(false);
   const [saved, setSaved] = useState(false);
+  const attFileRef = useRef(null);
 
   const formStudents = students.filter(s=>s.active&&s.form===form&&s.reg_status==="registered");
 
@@ -5668,6 +5801,37 @@ function AttendancePage({ ctx }) {
     setSaving(false);
   }
 
+  // Administrator only: upload the attendance typed in the school's Excel sheet (one or several days)
+  async function importAttendanceExcel(e) {
+    const file = e.target.files?.[0]; e.target.value = "";
+    if (!file || isTeacher) return;
+    setSaving(true);
+    try {
+      const wb = XLSX.read(await file.arrayBuffer(), { type:"array" });
+      const ws = wb.Sheets["Upload"] || wb.Sheets[wb.SheetNames[0]];
+      const data = XLSX.utils.sheet_to_json(ws, { defval:"" }).map(r => { const o = {}; Object.keys(r).forEach(k => { o[String(k).trim().toLowerCase()] = r[k]; }); return o; });
+      if (!data.length) throw new Error("The file has no rows. Use the file made by the Export button of the Excel Attendance sheet.");
+      const byId = new Map(students.map(x => [String(x.id).trim().toUpperCase(), x]));
+      const byDate = new Map(), bad = [];
+      data.forEach((r, i) => {
+        const line = i + 2, st = byId.get(String(r.student_id ?? "").trim().toUpperCase());
+        const day = String(r.date ?? "").trim(), status = String(r.status ?? "").trim().toLowerCase();
+        if (!st || !st.active || st.reg_status!=="registered") { bad.push(`Line ${line}: matricule "${r.student_id}" not found`); return; }
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || day > todayStr()) { bad.push(`Line ${line}: date "${r.date}" not valid`); return; }
+        if (!ATT_STATUSES.includes(status)) { bad.push(`Line ${line}: status "${r.status}" must be present, absent or late`); return; }
+        if (!byDate.has(day)) byDate.set(day, new Map());
+        byDate.get(day).set(st.id, status);
+      });
+      const total = [...byDate.values()].reduce((a, m) => a + m.size, 0);
+      if (!total) throw new Error("No valid attendance found.\n\n" + bad.slice(0,8).join("\n"));
+      const msg = `${total} attendance records for ${byDate.size} day(s) ready to upload.` + (bad.length ? `\n\n${bad.length} rows skipped:\n${bad.slice(0,8).join("\n")}${bad.length>8?"\n…":""}` : "") + "\n\nUpload now?";
+      if (!window.confirm(msg)) { setSaving(false); return; }
+      for (const [day, m] of byDate) await saveAttendanceBulk(day, [...m].map(([studentId, status]) => ({ studentId, status })), auth.user.name);
+      alert(`✓ ${total} attendance records uploaded.`);
+    } catch(err) { alert("Excel import: " + err.message); }
+    setSaving(false);
+  }
+
   const presentCount = formStudents.filter(s=>(local[s.id]||"present")==="present").length;
   const absentCount  = formStudents.filter(s=>local[s.id]==="absent").length;
   const lateCount    = formStudents.filter(s=>local[s.id]==="late").length;
@@ -5698,7 +5862,8 @@ function AttendancePage({ ctx }) {
             <Pill color={C.green}>{presentCount} Present</Pill>
             {absentCount>0 && <Pill color={C.red}>{absentCount} Absent</Pill>}
             {lateCount>0 && <Pill color={C.gold}>{lateCount} Late</Pill>}
-            <SmBtn onClick={markAllPresent} color={C.navyMid} style={{marginLeft:"auto"}}>Mark All Present</SmBtn>
+            {!isTeacher && <><input ref={attFileRef} type="file" accept=".xlsx,.xls" onChange={importAttendanceExcel} style={{display:"none"}}/><SmBtn onClick={()=>attFileRef.current?.click()} color={C.gray} style={{marginLeft:"auto"}}>📥 Import Excel</SmBtn></>}
+            <SmBtn onClick={markAllPresent} color={C.navyMid} style={isTeacher?{marginLeft:"auto"}:undefined}>Mark All Present</SmBtn>
           </div>
 
           <div style={{background:C.white,borderRadius:10,overflow:"hidden",boxShadow:"0 1px 3px rgba(0,0,0,0.06)"}}>
