@@ -4248,15 +4248,15 @@ function MarksPage({ ctx }) {
     <div>
       {isTeacher && <TeacherSetupNotice teacher={teacher} email={auth.user.email} needSubjects/>}
       {pwAsk!==null && (
-        <div style={{background:"#eff6ff",border:"1px solid #93c5fd",borderRadius:10,padding:12,marginBottom:11}}>
-          <div style={{fontSize:12.5,color:C.navy,fontWeight:700,marginBottom:6}}>📋 Excel file for {auth.user.email}</div>
-          <div style={{fontSize:11.5,color:C.gray,marginBottom:8}}>It holds only the classes and subjects of your login. In Excel you will sign in with this same email and password. Type your password to make it.</div>
-          <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
-            <input type="password" autoComplete="current-password" placeholder="Your password" style={{...inp,flex:1,minWidth:150}} value={pwAsk} onChange={e=>setPwAsk(e.target.value)}/>
+        <Modal title="📋 Excel file" onClose={()=>setPwAsk(null)}>
+          <div style={{fontSize:12.5,color:C.navy,fontWeight:700,marginBottom:6}}>For {auth.user.email}</div>
+          <div style={{fontSize:11.5,color:C.gray,marginBottom:10}}>In Excel you will sign in with this same email and password. Type your password to make the file.</div>
+          <input type="password" autoComplete="current-password" placeholder="Your password" style={{...inp,marginBottom:10}} value={pwAsk} onChange={e=>setPwAsk(e.target.value)} onKeyDown={e=>{ if (e.key==="Enter" && !saving) downloadExcelFile(); }}/>
+          <div style={{display:"flex",gap:8}}>
             <Btn onClick={downloadExcelFile} disabled={saving}>{saving?"Making…":"Download"}</Btn>
             <Btn outline onClick={()=>setPwAsk(null)}>Cancel</Btn>
           </div>
-        </div>
+        </Modal>
       )}
       {(lock.deadline || gceAdminOnly) && (
         <div style={{background:blocked?"#fef2f2":"#fffbeb",border:`1px solid ${blocked?"#fca5a5":"#fde68a"}`,borderRadius:8,padding:"8px 12px",marginBottom:11,fontSize:12,fontWeight:600,color:blocked?C.red:"#92400e"}}>
