@@ -4187,9 +4187,14 @@ function MarksPage({ ctx }) {
       for (let i=2; i<=ITER; i++) h = await sha256hex(h + ":" + salt + ":" + pw);
       const until = new Date(Date.now() + OFFLINE_LOGIN_DAYS*86400000).toISOString().slice(0,10);
       const wb = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet([{ email:String(auth.user.email).trim().toLowerCase(), name:auth.user.name, role:isTeacher?"teacher":"admin", salt, hash:h, iterations:ITER, valid_until:until }]), "Access");
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet([{ email:String(auth.user.email).trim().toLowerCase(), name:auth.user.name, role:isTeacher?"teacher":"admin", salt, hash:h, iterations:ITER, valid_until:until, fees:auth.canFees ? "yes" : "no" }]), "Access");
       XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rosterRows.length ? rosterRows : [{ Form:"", Matricule:"", Name:"" }]), "Roster");
       XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(subjRows), "Subjects");
+      // Read-only lists shown in Excel after login: all active students, and fees only for the fee administrator
+      const feeMap = ctx.feesMap || {};
+      const activeSt = students.filter(st => st.active);
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(activeSt.length ? activeSt.map(st => ({ Form:st.form||"", Matricule:st.id, Name:st.name, Gender:st.gender||"", "Date of Birth":st.dob||"", "Parent/Guardian":st.parent||"", Phone:st.phone||"", Address:st.address||"", Status:st.reg_status||"" })) : [{ Form:"", Matricule:"", Name:"" }]), "Students");
+      if (auth.canFees) XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(activeSt.length ? activeSt.map(st => { const f = feeMap[st.id] || {}, paid = Number(f.paid)||0, total = Number(f.total ?? TOTAL_FEE)||0; return { Form:st.form||"", Matricule:st.id, Name:st.name, Paid:paid, Total:total, Balance:total-paid }; }) : [{ Form:"", Matricule:"", Name:"" }]), "Fees");
       XLSX.writeFile(wb, `${SCHOOL.code}-ExcelFile-${todayStr()}.xlsx`);
       setPwAsk(null);
     } catch(err) { alert(err.message); }
